@@ -1,0 +1,91 @@
+# Device Tools Server: plan
+
+Lets the Hermes agent use tools on a phone running the
+[GrapheneOS voice assistant](https://github.com/winoiknow/android-assistant-grapheneos), without a VPN.
+It replaces the webhook server on the phone, which can't be reached from outside the LAN because
+mobile carriers use CGNAT. First goal: one phone. Final goal: easy for a family or small organization.
+
+```
+Phone ──wss──> NPMPlus ──> phone port ┐
+                                      ├ Device Tools Server
+Hermes ──MCP, internal network only──> MCP/admin port ┘
+```
+
+## Decisions
+
+- **The phone connects out** over a WebSocket and keeps it open; the server pushes tool calls down it.
+  The app's existing `ToolRouter` runs them. Add wake-up pushes (UnifiedPush) only if Doze proves a problem.
+- **Hermes uses the server through MCP**, so its key stays in its config and never enters a prompt.
+  A tool call waits for the phone and returns the phone's result; there is no separate reporting path.
+- **Session codes choose the phone.** The phone makes a random code, registers it over its own
+  connection, and puts it in the opening context of each conversation. Hermes sends it with each call.
+  A missing, wrong or expired code is refused and never falls back to another phone.
+- **Each conversation gets a new code, and a phone's older codes keep working for a day.** An older code
+  still belongs to the phone that made it, so if Hermes reuses one, the call reaches the right phone.
+  Calls are only accepted while that phone has a conversation open. Before a second person is added,
+  check whether Hermes' shared memory can bring up someone else's code; if so, use a Hermes profile per
+  person or have Hermes attach the phone's identity itself.
+- **Two ports.** NPMPlus publishes only the phone port. MCP and admin stay on the internal network.
+- **Pairing needs approval:** a one-time code, shown as a QR code. Phones and Hermes have separate,
+  revocable credentials.
+- **Calls have an ID and an expiry, and nothing is queued for an offline phone.** If the connection
+  drops after a call was delivered, report "outcome unknown" and never retry automatically.
+- **Audit log and rate limits**, without message contents.
+- **Stack:** Python, the official MCP SDK, SQLite, Docker Compose.
+
+## Encryption
+
+mTLS is optional and comes after the proof of concept, but the design allows for it from the start.
+
+- Server setting `off`, `optional` or `required`; starts at `off`.
+- Once a phone has a certificate, that phone must always use it, or a stolen token could skip mTLS.
+  An admin can reset it.
+- Server certificate: Let's Encrypt, as today. Phone certificates: a small private CA (`step-ca`) that
+  only the server trusts, so there is no root certificate to install on the phone.
+- Phone keys are made in the Android Keystore and never leave it.
+- NPMPlus treats phone certificates as optional, so new phones can pair; this server enforces them.
+  How to configure that safely in NPMPlus is still to be confirmed on a test hostname.
+
+The app's full-screen view shows a badge for the weaker of its two connections (realtime and tools);
+tapping it shows both. Green depends on the server confirming it checked the certificate, not on the
+phone having one. The badge covers the phone to NPMPlus, not the internal network behind it.
+
+| Color | Label | Meaning |
+|---|---|---|
+| Green | Encrypted · Phone verified | mTLS |
+| Yellow | Encrypted | TLS, and the phone uses a token |
+| Red | Not encrypted | the old webhook over plain HTTP |
+| Gray | Tools offline | not connected to this server |
+
+## Phases
+
+| Phase | Work | Done when |
+|---|---|---|
+| **0. Prove it** (done) | Dummy MCP server with a fake `show_map` | Hermes calls it by voice, copies the session code reliably and speaks the result |
+| **1. Server** | MCP, phone WebSocket, pairing, session codes, per-phone tool permissions, mTLS setting, audit log, fake phone for tests | All 7 tools work against the fake phone |
+| **2. Android** | `DeviceChannel`, QR pairing, session codes, badge, reconnect on network change, connection check each conversation; webhook kept as a fallback setting | All 7 tools work on the LAN |
+| **3. Drop the VPN** | Publish the phone port through NPMPlus; test cellular, roaming, idle overnight, server restart | A few days of normal use with WireGuard off |
+| **4. Clean up** | Remove the webhook server, the token in the prompt and the old Hermes instructions | Nothing listens on the phone |
+| **5. Family ready** | Admin page, per-phone realtime credentials, setup guide, second phone | Calls never cross between two phones; removing one doesn't affect the other |
+| **6. mTLS for tools** | Keystore key, CSR during pairing, renewal, revocation, re-pairing after expiry | Phones without a valid certificate are refused |
+| **7. mTLS for realtime** | Same phone certificate on the realtime connection | Badge is green; other realtime clients still work |
+
+## Phase 0 results (2026-12-27, Hermes 1.1.1, qwen4-35b-a3b, through Hermes' API)
+
+| Case | Result |
+|---|---|
+| One code in the conversation | 23 of 23 copied exactly, one call each, about 4 s per try with 3 at once |
+| Phone reports "cancelled" | 5 of 5 replies said so |
+| An older code earlier in the conversation | 10 tries: 5 used the new code, 4 the old one, 1 claimed success without calling |
+| No code | 4 tries: none got through; one invented a code, which was refused |
+
+By voice, through the realtime server: 3 conversations, 4 map requests, all with the right code and one
+call each, including one cancellation. Every conversation started as a new Hermes session with no
+history, so older codes don't normally carry over. **Phase 0 is done.**
+
+## Open questions
+
+1. Can Hermes attach its conversation ID to MCP calls (perhaps with a plugin)? The realtime server
+   already gives each conversation its own ID (`s2s_...`), so that could replace the copied code.
+2. How often does Hermes claim success without calling the tool? It happened once in testing, after a
+   made-up history that showed a success with no tool call. It didn't happen by voice.
