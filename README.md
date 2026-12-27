@@ -1,25 +1,32 @@
 # Device Tools Server
 
-**Status: Phase 0 is done; Phase 1 is next.** This is a dummy server that checks whether Hermes can call phone tools through MCP
-and copy a session code correctly. It has one fake tool, `show_map`, and never contacts a phone.
-See [PLAN.md](PLAN.md) for where this is going.
+Lets a [Hermes](https://hermes-agent.nousresearch.com/) agent use tools on phones running the
+[GrapheneOS voice assistant](https://github.com/winoiknow/android-assistant-grapheneos), without a VPN.
+Phones connect out to this server; Hermes reaches it through MCP.
 
-## 1. Start the server
+**Status: the server works with a simulated phone (Phase 1). The Android app can't use it yet.**
+[PLAN.md](PLAN.md) has the design and phases, and [PROTOCOL.md](PROTOCOL.md) what the app must do.
 
-On a Docker host that Hermes can reach:
+Tools: `lookup_contact`, `place_call`, `send_sms`, `music_control`, `navigate`, `show_map`, `open_url`.
+
+## Run it
 
 ```sh
-cp .env.example .env     # then set DEVICE_TOOLS_KEY, BIND_ADDR and ALLOWED_HOSTS
+cp .env.example .env     # then fill it in
 docker compose up -d --build
-curl http://<server>:8770/health
 ```
 
-Keep it on the internal network; don't add it to NPMPlus. This version uses plain HTTP, so the key
-isn't encrypted on the wire.
+| Port | For | Publish it? |
+|---|---|---|
+| 8770 | Hermes (MCP) | **Never.** Internal network only; it uses plain HTTP. |
+| 8771 | Phones | Yes, through NPMPlus with HTTPS and WebSockets on |
 
-## 2. Connect Hermes
+Phones, session codes and the audit log are in the `data` volume.
 
-Add `DEVICE_TOOLS_KEY=<the same key>` to `~/.hermes/.env`, and this to `~/.hermes/config.yaml`:
+## Connect Hermes
+
+Add `DEVICE_TOOLS_KEY=<the same key>` to the profile's `.env`, and this to its `config.yaml`, then
+restart the Hermes gateway:
 
 ```yaml
 mcp_servers:
@@ -30,49 +37,40 @@ mcp_servers:
     timeout: 60
 ```
 
-Check it with `hermes mcp test phone`, which should list `show_map`. Then restart Hermes or use
-`/reload mcp`. If the tool shows there but not in conversations, look at `platform_toolsets` in the
-config: the platform your realtime server uses must not have `no_mcp`, and if its list names any MCP
-servers, `phone` must be one of them.
+`hermes -p <profile> mcp test phone` should list the seven tools.
 
-## 3. Test many codes automatically
+## Manage phones
 
-`copy_test.py` talks to Hermes' API directly, gives it a new code each time, and counts exact copies.
-Settings are listed at the top of the file. It needs only Python.
+These work while the server runs. Put `docker compose exec device-tools python -m device_tools` before each:
 
-```sh
-python copy_test.py 20
-```
-
-Each try is a real Hermes conversation, so it uses model time, and Hermes may remember them. If Hermes
-still has the old phone skill, it can't reach the phone from here because no webhook address is given.
-
-## 4. Test by voice
-
-1. Get a code (it lasts 30 minutes):
-   ```sh
-   curl -X POST -H "Authorization: Bearer $DEVICE_TOOLS_KEY" http://<server>:8770/sessions
-   ```
-2. In the voice assistant's settings, turn off **Device tools server** so Hermes can't use the old webhook,
-   and add this line to **Standing instructions**, then save:
-   `Phone session code for this conversation: <code>`
-3. Ask Skylar to show you a place on the map. No map will open, but Skylar should say it did.
-4. Watch `docker compose logs -f` for `accepted` or `REFUSED`.
-5. Get another code with `/sessions?outcome=cancelled`, swap it in and ask again. Skylar should say it
-   was cancelled.
-6. Afterwards, remove the line and turn **Device tools server** back on.
-
-## What the results mean
-
-| Result | Next step |
+| Command | What it does |
 |---|---|
-| Right code nearly every time | Go on to Phase 1 as planned |
-| `WRONG CODE` | Try a simpler code format, or have Hermes attach the conversation ID itself |
-| `NO CALL` | Hermes isn't seeing the tool, is using the old skill, or is claiming success without acting |
+| `add-phone "Eric's Pixel"` | Makes a one-time pairing code, and a QR code if `PUBLIC_URL` is set |
+| `add-phone "Kid's phone" --tools navigate,show_map` | The same, with only some tools |
+| `phones` | Lists phones: ID, name, online or last seen, tools |
+| `allow <id> navigate,show_map` | Changes a phone's tools at once; also `all` or `none` |
+| `revoke <id>` | Removes a phone and disconnects it |
+| `audit` | Shows recent calls: phone, tool, outcome and time taken |
+
+The audit log and server log never hold contacts, numbers, messages or places. Audit records are kept
+for 90 days.
+
+## Limits
+
+- 30 calls a minute for each phone, of which 5 phone calls and 5 texts.
+- A call is refused if the phone is offline; nothing is saved for later.
+- If a phone drops out mid-call, Hermes is told the outcome is unknown and not to try again.
+- mTLS (checking phone certificates) isn't built yet. The server refuses to start if it's turned on.
 
 ## Development
 
 ```sh
 pip install -r requirements-dev.txt
-python -m pytest
+python -m pytest -n 4
+```
+
+To try it without a phone, pair the simulated one. It prints a session code and each call it gets:
+
+```sh
+python -m device_tools.fake_phone http://127.0.0.1:8771 <pairing code>
 ```

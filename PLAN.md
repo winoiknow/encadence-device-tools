@@ -31,6 +31,7 @@ Hermes ──MCP, internal network only──> MCP/admin port ┘
 - **Calls have an ID and an expiry, and nothing is queued for an offline phone.** If the connection
   drops after a call was delivered, report "outcome unknown" and never retry automatically.
 - **Audit log and rate limits**, without message contents.
+- **Admin by command line first.** The admin page comes with the family-ready phase.
 - **Stack:** Python, the official MCP SDK, SQLite, Docker Compose.
 
 ## Encryption
@@ -62,7 +63,7 @@ phone having one. The badge covers the phone to NPMPlus, not the internal networ
 | Phase | Work | Done when |
 |---|---|---|
 | **0. Prove it** (done) | Dummy MCP server with a fake `show_map` | Hermes calls it by voice, copies the session code reliably and speaks the result |
-| **1. Server** | MCP, phone WebSocket, pairing, session codes, per-phone tool permissions, mTLS setting, audit log, fake phone for tests | All 7 tools work against the fake phone |
+| **1. Server** (done) | MCP, phone WebSocket, pairing, session codes, per-phone tool permissions, mTLS setting, audit log, fake phone for tests | All 7 tools work against the fake phone |
 | **2. Android** | `DeviceChannel`, QR pairing, session codes, badge, reconnect on network change, connection check each conversation; webhook kept as a fallback setting | All 7 tools work on the LAN |
 | **3. Drop the VPN** | Publish the phone port through NPMPlus; test cellular, roaming, idle overnight, server restart | A few days of normal use with WireGuard off |
 | **4. Clean up** | Remove the webhook server, the token in the prompt and the old Hermes instructions | Nothing listens on the phone |
@@ -85,7 +86,11 @@ history, so older codes don't normally carry over. **Phase 0 is done.**
 
 ## Open questions
 
-1. Can Hermes attach its conversation ID to MCP calls (perhaps with a plugin)? The realtime server
-   already gives each conversation its own ID (`s2s_...`), so that could replace the copied code.
+1. Should a small Hermes plugin fill in the session code instead of the model? Hermes 1.1.1 has a
+   `pre_tool_call` hook that receives the conversation ID and can change a call's arguments, so it looks
+   possible. The plugin would also need to learn which code belongs to which conversation. Decide before
+   a second person is added.
 2. How often does Hermes claim success without calling the tool? It happened once in testing, after a
    made-up history that showed a success with no tool call. It didn't happen by voice.
+3. Skylar's current phone skill and `SOUL.md` tell it to use the old webhook. When the real tools are
+   switched on, those instructions need to go, or it may pick the wrong route.
