@@ -49,7 +49,9 @@ def build_mcp(hub: Hub) -> MCPServer:
         to ask for confirmation first."""
         if not (name or number):
             return {"ok": False, "error": "give a name or a number"}
-        if number and not NUMBER.fullmatch(number):
+        if name and not number and NUMBER.fullmatch(name):
+            name, number = None, name  # dictated numbers sometimes arrive as the name
+        if (number and not NUMBER.fullmatch(number)) or (name and MASKED.search(name)):
             return BAD_NUMBER
         return await hub.call(session_code, "place_call", _given(name=name, number=number))
 

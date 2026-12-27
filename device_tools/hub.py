@@ -24,6 +24,11 @@ ALL_TOOLS_PER_MINUTE = 30
 UNKNOWN_CODE = "unknown or expired session code; use the one given in this conversation, and don't guess"
 
 
+def clock_ms() -> int:
+    """Sent in "ready" and with each call, so a phone can tell when a call was held up on the way."""
+    return int(time.monotonic() * 1000)
+
+
 @dataclass(eq=False)
 class Connection:
     device_id: str
@@ -140,6 +145,7 @@ class Hub:
         try:
             try:
                 await conn.send({"type": "tool.call", "id": call_id, "tool": tool, "args": args,
+                                 "clock_ms": clock_ms(),
                                  "start_within_ms": int(self.settings.start_within * 1000)})
             except Exception as e:  # it may or may not have arrived; the drop is handled below
                 log.warning("sending to %s failed: %s", device.id, type(e).__name__)

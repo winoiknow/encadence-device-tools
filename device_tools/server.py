@@ -31,11 +31,11 @@ async def running(settings: Settings):
     """Start everything; yields (hub, mcp port, phone port). Port 0 picks a free one, for tests."""
     store = Store(settings.db_path)
     hub = Hub(settings, store)
-    common = dict(host=settings.listen_host, access_log=False, log_config=None, timeout_graceful_shutdown=5)
+    common = dict(access_log=False, log_config=None, timeout_graceful_shutdown=5)
     servers = [
-        _Server(uvicorn.Config(build_mcp_app(hub), port=settings.mcp_port, **common)),
+        _Server(uvicorn.Config(build_mcp_app(hub), host=settings.listen_host, port=settings.mcp_port, **common)),
         _Server(uvicorn.Config(
-            build_phone_app(hub), port=settings.phone_port, ws="websockets-sansio", ws_max_size=MAX_PHONE_MESSAGE,
+            build_phone_app(hub), host=settings.phone_listen_host, port=settings.phone_port, ws="websockets-sansio", ws_max_size=MAX_PHONE_MESSAGE,
             ws_ping_interval=20, ws_ping_timeout=20,
             proxy_headers=bool(settings.trusted_proxies), forwarded_allow_ips=settings.trusted_proxies or None, **common)),
     ]
@@ -63,5 +63,6 @@ async def run(settings: Settings):
     for s in (signal.SIGINT, signal.SIGTERM):
         signal.signal(s, lambda *_: loop.call_soon_threadsafe(stop.set))
     async with running(settings) as (_, mcp_port, phone_port):
-        log.info("ready: MCP on %s:%d, phones on %s:%d", settings.listen_host, mcp_port, settings.listen_host, phone_port)
+        log.info("ready: MCP on %s:%d, phones on %s:%d", settings.listen_host, mcp_port,
+                 settings.phone_listen_host, phone_port)
         await stop.wait()

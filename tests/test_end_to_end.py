@@ -40,6 +40,7 @@ async def test_every_tool_reaches_the_phone_and_returns_its_result(rig):
             assert result == answer(tool, args)
         assert {c["tool"]: c["args"] for c in phone.calls} == CALLS
         assert len(phone.calls) == len(CALLS)
+        assert all(0 <= c["clock_ms"] - phone.ready["clock_ms"] < 5000 for c in phone.calls)
 
 
 async def test_phone_errors_reach_hermes(rig):
@@ -197,10 +198,13 @@ async def test_masked_numbers_are_never_dialed(rig):
     async with rig() as r, r.phone() as phone:
         for bad in ("+1555…0100", "+1555...0100", "+1555****100"):
             assert "incomplete" in (await r.call("place_call", phone.code, number=bad))["error"]
+            assert "incomplete" in (await r.call("place_call", phone.code, name=bad))["error"]
             assert "incomplete" in (await r.call("send_sms", phone.code, to=bad, body="hi"))["error"]
         assert phone.calls == []
         for good in ("+1 (555) 010-0123", "555.010.0123"):
             assert (await r.call("place_call", phone.code, number=good))["ok"]
+        await r.call("place_call", phone.code, name="863-555-0142")  # a dictated number in the wrong field
+        assert phone.calls[-1]["args"] == {"number": "863-555-0142"}
         assert (await r.call("send_sms", phone.code, to="Dr. Smith Jr.", body="hi"))["ok"]
 
 

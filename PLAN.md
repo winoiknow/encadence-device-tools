@@ -95,6 +95,18 @@ the contact lookup four more times after fixing the simulated phone's answer.
   description before using it, and usually loaded the old phone skill too, though it never used the webhook.
 - Hermes can mask phone numbers in text ("+1555…0100"), so the server refuses incomplete numbers.
 
+## Phase 2 progress (2026-12-27)
+
+- The server runs on the Hermes machine as the user service `device-tools`, behind NPMPlus. Through the
+  proxy: pairing, tool calls, 75 s idle, HTTPS redirect and phone removal work, and the Hermes port
+  isn't reachable.
+- The app side is written, on branch `device-tools-channel`. Its connection code was run from a PC
+  against the real server, including a switch of connection between two calls.
+- Skylar uses the phone tools; the webhook instructions apply only when a conversation gives a webhook
+  address. With simulated phones, 33 of 35 repeat requests passed after a fix for numbers sent as names.
+- On a real Pixel 8 Pro over 5G with the VPN on: pairing, then map, text and call by voice, all worked.
+- Not tested yet: changing networks, long sleep, and working without the VPN.
+
 ## Open questions
 
 1. Should a small Hermes plugin fill in the session code instead of the model? Hermes 1.1.1 has a

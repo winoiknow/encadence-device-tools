@@ -15,7 +15,7 @@ from starlette.routing import Route, WebSocketRoute
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from .config import TOOLS
-from .hub import Connection, Hub
+from .hub import Connection, Hub, clock_ms
 from .limits import RateLimiter
 
 log = logging.getLogger("device-tools.phone")
@@ -93,7 +93,7 @@ def build_phone_app(hub: Hub) -> Starlette:
             if hello["type"] != "hello" or not isinstance(offered, list):
                 raise BadMessage("expected hello with tools")
             conn.tools = frozenset(t for t in offered if isinstance(t, str) and t in TOOLS)
-            await ws.send_json({"type": "ready", "device_id": device.id, "name": device.name,
+            await ws.send_json({"type": "ready", "device_id": device.id, "name": device.name, "clock_ms": clock_ms(),
                                 "tools": [t for t in device.tools if t in conn.tools],
                                 "security": {"mtls": settings.mtls, "client_verified": False}})
             await hub.connect(conn)

@@ -11,7 +11,8 @@ TOOLS = ("lookup_contact", "place_call", "send_sms", "music_control", "navigate"
 class Settings:
     mcp_key: str
     db_path: str = "/data/device-tools.db"
-    listen_host: str = "127.0.0.1"
+    listen_host: str = "127.0.0.1"        # MCP port
+    phone_listen_host: str = "127.0.0.1"  # phone port
     mcp_port: int = 8770
     phone_port: int = 8771
     allowed_hosts: list[str] = field(default_factory=lambda: ["127.0.0.1", "localhost"])
@@ -48,6 +49,7 @@ def from_env() -> Settings:
         mcp_key=env("DEVICE_TOOLS_KEY", ""),
         db_path=db_path(),
         listen_host=env("LISTEN_HOST", "127.0.0.1"),
+        phone_listen_host=env("PHONE_LISTEN_HOST") or env("LISTEN_HOST", "127.0.0.1"),
         allowed_hosts=[h.strip() for h in env("ALLOWED_HOSTS", "127.0.0.1,localhost").split(",") if h.strip()],
         trusted_proxies=env("TRUSTED_PROXIES", "").strip(),
         public_url=env("PUBLIC_URL", "").rstrip("/"),
