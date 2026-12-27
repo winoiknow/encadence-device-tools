@@ -24,7 +24,7 @@ def answer(tool: str, args: dict) -> dict:
     """The same shapes the app's ToolRouter returns."""
     match tool:
         case "lookup_contact":
-            return {"ok": True, "matches": [{"name": "Test Person", "number": "+15550100", "type": "Mobile"}]}
+            return {"ok": True, "matches": [{"name": args["query"], "number": "+15550100", "type": "Mobile"}]}
         case "place_call":
             return {"ok": True, "dialed": args.get("number", "+15550100")}
         case "send_sms":

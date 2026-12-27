@@ -193,6 +193,17 @@ async def test_bad_arguments_never_reach_the_phone(rig):
         assert phone.calls == []
 
 
+async def test_masked_numbers_are_never_dialed(rig):
+    async with rig() as r, r.phone() as phone:
+        for bad in ("+1555…0100", "+1555...0100", "+1555****100"):
+            assert "incomplete" in (await r.call("place_call", phone.code, number=bad))["error"]
+            assert "incomplete" in (await r.call("send_sms", phone.code, to=bad, body="hi"))["error"]
+        assert phone.calls == []
+        for good in ("+1 (555) 010-0123", "555.010.0123"):
+            assert (await r.call("place_call", phone.code, number=good))["ok"]
+        assert (await r.call("send_sms", phone.code, to="Dr. Smith Jr.", body="hi"))["ok"]
+
+
 async def test_pairing_works_once(rig):
     async with rig() as r:
         code = r.hub.store.create_pairing("Pixel", ["show_map"], 60)

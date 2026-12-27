@@ -84,6 +84,17 @@ By voice, through the realtime server: 3 conversations, 4 map requests, all with
 call each, including one cancellation. Every conversation started as a new Hermes session with no
 history, so older codes don't normally carry over. **Phase 0 is done.**
 
+## Phase 1 trial with Skylar (2026-12-27)
+
+Skylar used the real server with a simulated phone, through Hermes' API: 12 situations, twice each, then
+the contact lookup four more times after fixing the simulated phone's answer.
+
+- All seven tools were chosen correctly, with the right arguments, and each call or text was sent once.
+- Cancelled, offline, blocked and "outcome unknown" results were all reported honestly, with no retries.
+- Replies took 2 to 16 seconds with 3 at once. Part of that is overhead: Hermes looked up each tool's
+  description before using it, and usually loaded the old phone skill too, though it never used the webhook.
+- Hermes can mask phone numbers in text ("+1555…0100"), so the server refuses incomplete numbers.
+
 ## Open questions
 
 1. Should a small Hermes plugin fill in the session code instead of the model? Hermes 1.1.1 has a
@@ -92,5 +103,6 @@ history, so older codes don't normally carry over. **Phase 0 is done.**
    a second person is added.
 2. How often does Hermes claim success without calling the tool? It happened once in testing, after a
    made-up history that showed a success with no tool call. It didn't happen by voice.
-3. Skylar's current phone skill and `SOUL.md` tell it to use the old webhook. When the real tools are
-   switched on, those instructions need to go, or it may pick the wrong route.
+3. Skylar's current phone skill and `SOUL.md` describe the old webhook. They didn't mislead it in the
+   trial, where no webhook address was given, but should go when the real tools are switched on, also for speed.
+4. Can Hermes keep the phone tools loaded, rather than looking each one up first? That would save time.

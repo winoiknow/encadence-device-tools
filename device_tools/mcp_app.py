@@ -2,6 +2,7 @@
 
 import hmac
 import logging
+import re
 from typing import Annotated, Literal
 
 from mcp.server import MCPServer
@@ -20,6 +21,11 @@ Code = Annotated[str, Field(max_length=64, description=(
     "use the latest. If there is none, don't call this tool."))]
 Text = Annotated[str, Field(min_length=1, max_length=500)]
 Result = dict[str, object]
+
+# Hermes can mask phone numbers ("+1555…0100"). Dialing what's left could reach a stranger.
+NUMBER = re.compile(r"(?!.*\.\.)\+?[0-9 ().-]*[0-9][0-9 ().-]*")
+MASKED = re.compile(r"[0-9].*(\u2026|\.\.|\*)|(\u2026|\.\.|\*).*[0-9]")
+BAD_NUMBER = {"ok": False, "error": "that number is incomplete or not a number; use the contact's name instead"}
 
 LOOKUP = ToolAnnotations(read_only_hint=True)
 ACTION = ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=False)
@@ -43,6 +49,8 @@ def build_mcp(hub: Hub) -> MCPServer:
         to ask for confirmation first."""
         if not (name or number):
             return {"ok": False, "error": "give a name or a number"}
+        if number and not NUMBER.fullmatch(number):
+            return BAD_NUMBER
         return await hub.call(session_code, "place_call", _given(name=name, number=number))
 
     @mcp.tool(annotations=ACTION)
@@ -50,6 +58,8 @@ def build_mcp(hub: Hub) -> MCPServer:
                        body: Annotated[str, Field(min_length=1, max_length=1600)]) -> Result:
         """Send a text message from the user's phone. 'to' is a contact's name as the user said it, or a number.
         The phone shows a short countdown so the user can cancel."""
+        if MASKED.search(to):
+            return BAD_NUMBER
         return await hub.call(session_code, "send_sms", {"to": to, "body": body})
 
     @mcp.tool(annotations=ACTION)
