@@ -23,11 +23,14 @@ class Settings:
     public_url: str = ""
     mtls: str = "off"
 
-    # Single sign-on for the admin page. Setting the issuer turns the shared password off, except on localhost.
+    local_admin: bool = True    # whether the built-in admin's password works
+
+    # Single sign-on for the admin page.
     oidc_issuer: str = ""
     oidc_client_id: str = ""
     oidc_client_secret: str = field(default="", repr=False)
-    oidc_admin_group: str = ""  # only its members get in
+    oidc_admin_group: str = ""  # its members are admins
+    oidc_user_group: str = ""   # its members may ask an admin for access
     oidc_name: str = "single sign-on"  # for the button
     admin_url: str = ""         # the admin page's address without /admin, for the redirect
 
@@ -60,6 +63,13 @@ def _hosts(text: str) -> list[str]:
     return [h.strip() for h in text.split(",") if h.strip()]
 
 
+def _switch(name: str, default: bool) -> bool:
+    text = os.environ.get(name, "").strip().lower()
+    if text in ("", "true", "false"):
+        return text == "true" if text else default
+    raise SystemExit(f"{name} must be True or False")
+
+
 def from_env() -> Settings:
     env = os.environ.get
     return Settings(
@@ -73,10 +83,13 @@ def from_env() -> Settings:
         trusted_proxies=env("TRUSTED_PROXIES", "").strip(),
         public_url=env("PUBLIC_URL", "").rstrip("/"),
         admin_url=(env("ADMIN_URL") or env("PUBLIC_URL", "")).rstrip("/"),
+        # Without single sign-on it's the only way in, so on unless turned off.
+        local_admin=_switch("LOCAL_ADMIN_LOGON", default=not env("OIDC_ISSUER", "").strip()),
         oidc_issuer=env("OIDC_ISSUER", "").strip(),
         oidc_client_id=env("OIDC_CLIENT_ID", "").strip(),
         oidc_client_secret=env("OIDC_CLIENT_SECRET", "").strip(),
         oidc_admin_group=env("OIDC_ADMIN_GROUP", "").strip(),
+        oidc_user_group=env("OIDC_USER_GROUP", "").strip(),
         oidc_name=env("OIDC_NAME", "").strip() or "single sign-on",
         mtls=env("MTLS", "off").strip().lower() or "off",
     )

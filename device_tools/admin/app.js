@@ -80,37 +80,76 @@ function device(p) {
 // Signing in
 
 const PROBLEMS = {
-  not_admin: "You're signed in, but your account isn't allowed to manage phones. Ask an admin to add you to the group.",
+  not_member: "Your account isn't allowed to use this page. Ask an admin to add you to the group.",
   expired: "That sign-in took too long or was started in another window. Please try again.",
   refused: "The sign-in was refused. Please try again.",
   unreachable: "Can't reach the sign-in service right now. Please try again later.",
   setup: "Single sign-on isn't set up correctly. The server's log says what's wrong.",
 };
 
+const NOT_YET = {
+  pending: ["Waiting for approval", "An admin needs to approve your account before you can add phones. This page opens by itself once they do."],
+  blocked: ["No access", "An admin hasn't given your account access. If that's a mistake, please ask them."],
+};
+
+function show(id) {
+  for (const part of ["sign-in", "not-yet", "app"]) $(part).hidden = part !== id;
+}
+
+/** Shows what this visitor may see: the sign-in form, a wait for approval, or the phones. */
 async function showSignIn() {
   clearTimeout(timer);
   for (const d of document.querySelectorAll("dialog[open]")) d.close();
-  $("app").hidden = true;
-  $("sign-in").hidden = false;
+  state = null;
+  calls = [];
+  drawn = drawnPeople = "";
   let session;
-  try { session = await api("GET", "session"); } catch (e) { $("problem").textContent = e.message; return; }
-  if (session.signed_in) return showApp(session.name);
+  try { session = await api("GET", "session"); } catch (e) {
+    if (!$("not-yet").hidden) { timer = setTimeout(showSignIn, POLL_MS); return; }  // keep waiting
+    show("sign-in");
+    $("problem").textContent = e.message;
+    return;
+  }
+  if (session.signed_in && NOT_YET[session.role]) return showNotYet(session);
+  if (session.signed_in) return showApp(session);
+  show("sign-in");
   const { sso, password } = session;
   $("sso").hidden = !sso?.ready;
   if (sso) $("sso").textContent = `Sign in with ${sso.name}`;
   $("sso-setup").hidden = !sso || sso.ready;
   $("sign-in-form").hidden = password !== "set";
-  $("no-password").hidden = password !== "unset" || !!sso;
+  $("no-password").hidden = password !== "unset";
+  $("no-way-in").hidden = !!sso || password !== "off";
   (sso?.ready ? $("sso") : $("password")).focus();
 }
 
-function showApp(name) {
+function showNotYet({ role, name }) {
+  const [title, text] = NOT_YET[role];
+  $("problem").textContent = "";
+  // Only on a change, so screen readers don't repeat it.
+  if ($("not-yet").hidden || $("not-yet-title").textContent !== title) {
+    $("not-yet-title").textContent = title;
+    $("not-yet-text").textContent = text;
+    $("not-yet-who").textContent = `Signed in as ${name}`;
+    show("not-yet");
+  }
+  if (!document.hidden) timer = setTimeout(showSignIn, POLL_MS);
+}
+
+function showApp({ name, role }) {
   $("problem").textContent = "";
   $("who").textContent = name || "";
-  $("sign-in").hidden = true;
-  $("app").hidden = false;
+  showRole(role);
+  show("app");
   route();
   refresh();
+}
+
+let admin = false;
+function showRole(role) {
+  admin = role === "admin";
+  $("people-link").hidden = $("owner-row").hidden = !admin;
+  $("phones-title").textContent = admin ? "Phones" : "Your phones";
 }
 
 $("sign-in-form").onsubmit = e => {
@@ -118,11 +157,11 @@ $("sign-in-form").onsubmit = e => {
   act(e.submitter, e.target, async () => {
     await api("POST", "session", { password: $("password").value });
     $("password").value = "";
-    showApp();
+    await showSignIn();
   });
 };
 
-$("sign-out").onclick = async () => {
+for (const b of document.querySelectorAll(".sign-out")) b.onclick = async () => {
   try { await api("DELETE", "session"); showSignIn(); } catch { $("offline").hidden = false; }
 };
 
@@ -133,7 +172,12 @@ async function refresh() {
   try {
     state = await api("GET", "state");
     $("offline").hidden = true;
+    if (admin !== (state.role === "admin")) {  // an admin just changed this person's role
+      showRole(state.role);
+      route();
+    }
     drawPhones();
+    drawPeople();
     checkPairing();
   } catch (e) {
     if ($("app").hidden) return;  // signed out
@@ -142,12 +186,27 @@ async function refresh() {
   clearTimeout(timer);
   if (!$("app").hidden && !document.hidden) timer = setTimeout(refresh, POLL_MS);
 }
-document.onvisibilitychange = () => { if (!document.hidden && !$("app").hidden) refresh(); };
+document.onvisibilitychange = () => {
+  if (document.hidden) return;
+  if (!$("app").hidden) refresh();
+  else if (!$("not-yet").hidden) showSignIn();
+};
+
+const person = id => state.people?.find(p => p.id === id);
+
+/** For admins: who manages a phone besides them. */
+function managedBy(owner) {
+  return !admin ? null : owner === null ? "Managed by admins only" : `Managed by ${owner === state.me ? "you" : person(owner)?.name}`;
+}
+
+function details(...lines) {
+  return lines.filter(Boolean).map(l => el("p", "detail", l));
+}
 
 let drawn = "";
 function drawPhones() {
-  const rows = state.phones.map(p => ({ ...p, seen: p.online ? "Online" : ago(p.seen_s_ago), may: allowed(p.tools), device: device(p) }));
-  const waiting = state.pairings.map(p => ({ id: p.id, name: p.name, left: `Code works for ${minutes(p.expires_in_s)} more` }));
+  const rows = state.phones.map(p => ({ ...p, seen: p.online ? "Online" : ago(p.seen_s_ago), may: allowed(p.tools), device: device(p), by: managedBy(p.owner) }));
+  const waiting = state.pairings.map(p => ({ id: p.id, name: p.name, by: managedBy(p.owner), left: `Code works for ${minutes(p.expires_in_s)} more` }));
   // Redraw only on a change, so buttons keep the keyboard focus.
   const now = JSON.stringify([rows.map(({ seen_s_ago, ...r }) => r), waiting]);
   if (now === drawn) return;
@@ -155,27 +214,35 @@ function drawPhones() {
   const focused = document.activeElement?.dataset?.key;
 
   $("phone-list").replaceChildren(...(rows.length ? rows.map(p => row(p.name, [
-    el("p", "status" + (p.online ? " online" : ""), p.seen), el("p", "detail", p.device), el("p", "detail", p.may),
-  ], "Edit", `Edit ${p.name}`, "edit" + p.id, () => openEdit(state.phones.find(x => x.id === p.id))))
+    el("p", "status" + (p.online ? " online" : ""), p.seen), ...details(p.device, p.by, p.may),
+  ], ["Edit", `Edit ${p.name}`, "edit" + p.id, () => openEdit(state.phones.find(x => x.id === p.id))]))
     : [el("p", "empty", "No phones yet. Choose “Add phone” to pair the first one.")]));
   $("waiting").hidden = !waiting.length;
-  $("pairing-list").replaceChildren(...waiting.map(p => row(p.name, [el("p", "detail", p.left)],
-    "Cancel code", `Cancel the code for ${p.name}`, "cancel" + p.id,
-    async () => { try { await api("DELETE", "pairings/" + p.id); } catch { /* used or expired: the list shows it */ } refresh(); })));
-  if (focused) document.querySelector(`[data-key="${focused}"]`)?.focus();
+  $("pairing-list").replaceChildren(...waiting.map(p => row(p.name, details(p.by, p.left),
+    ["Cancel code", `Cancel the code for ${p.name}`, "cancel" + p.id,
+      async () => { try { await api("DELETE", "pairings/" + p.id); } catch { /* used or expired: the list shows it */ } refresh(); }])));
+  refocus(focused);
 
   const select = $("activity-phone"), chosen = select.value;
   select.replaceChildren(new Option("All phones", ""), ...state.phones.map(p => new Option(p.name, p.id)));
   select.value = state.phones.some(p => p.id === chosen) ? chosen : "";
 }
 
-function row(title, details, button, label, key, onclick) {
-  const r = el("div", "row"), text = el("div"), b = el("button", "", button);
+function refocus(key) {
+  if (key) document.querySelector(`[data-key="${key}"]`)?.focus();
+}
+
+/** Each button is [text, full label, key for keeping the focus, what it does, class]. */
+function row(title, details, ...buttons) {
+  const r = el("div", "row"), text = el("div");
   text.append(el("p", "title", title), ...details);
-  b.setAttribute("aria-label", label);
-  b.dataset.key = key;
-  b.onclick = onclick;
-  r.append(text, b);
+  r.append(text, ...buttons.map(([name, label, key, onclick, className]) => {
+    const b = el("button", className, name);
+    b.setAttribute("aria-label", label);
+    b.dataset.key = key;
+    b.onclick = onclick;
+    return b;
+  }));
   return r;
 }
 
@@ -184,6 +251,14 @@ function openEdit(phone) {
   $("edit-title").textContent = phone ? `Edit ${phone.name}` : "Add a phone";
   $("edit-device").textContent = phone ? device(phone) : "";
   $("name").value = phone ? phone.name : "";
+  if (admin) {
+    const owner = phone ? phone.owner : state.me;
+    // The current owner stays in the list even if they have lost their access.
+    const choices = state.people.filter(p => ["user", "admin"].includes(p.role) || p.id === owner);
+    $("owner").replaceChildren(new Option("Admins only", ""), ...choices.map(p =>
+      new Option((p.id === state.me ? `${p.name} (you)` : p.name) + (p.email ? ` – ${p.email}` : ""), p.id)));
+    $("owner").value = owner ?? "";
+  }
   $("save").textContent = phone ? "Save" : "Get pairing code";
   $("remove").hidden = !phone;
   $("edit").querySelector(".error").textContent = "";
@@ -203,6 +278,7 @@ $("edit").querySelector("form").onsubmit = e => {
   e.preventDefault();
   act($("save"), e.target, async () => {
     const body = { name: $("name").value, tools: [...$("tool-list").querySelectorAll(":checked")].map(b => b.value) };
+    if (admin) body.owner = $("owner").value || null;
     if (editing) await api("PUT", "phones/" + editing.id, body);
     else openPairing(body.name.trim(), await api("POST", "pairings", body));
     $("edit").close();
@@ -271,6 +347,63 @@ $("pair-cancel").onclick = e => act(e.target, $("pair"), async () => {
 $("pair").onclose = () => { pairing = null; $("qr").removeAttribute("src"); $("pair-code").textContent = ""; };
 for (const b of document.querySelectorAll("dialog .close")) b.onclick = () => b.closest("dialog").close();
 
+// People
+
+const ROLES = { user: "User", admin: "Admin", blocked: "No access" };
+let drawnPeople = "";
+let changing = null;  // the person in the dialog
+
+function drawPeople() {
+  if (!admin) return;
+  const asking = state.people.filter(p => p.role === "pending"), known = state.people.filter(p => p.role !== "pending");
+  $("people-count").hidden = !asking.length;
+  $("people-count").textContent = asking.length;
+  $("people-count").setAttribute("aria-label", `${asking.length} waiting for approval`);
+  const rows = known.map(p => {
+    const phones = state.phones.filter(x => x.owner === p.id).length;
+    return { ...p, signed_in_s_ago: 0, detail: [
+      ROLES[p.role] + (p.id === state.me ? " (you)" : "") + (p.in_admin_group ? ", set in the sign-in service" : ""),
+      phones === 1 ? "1 phone" : `${phones || "No"} phones`,
+      ago(p.signed_in_s_ago).replace("Last seen", "signed in"),
+    ].join(" · ") };
+  });
+  const now = JSON.stringify([asking.map(p => [p.id, p.name, p.email]), rows]);
+  if (now === drawnPeople) return;
+  drawnPeople = now;
+  const focused = document.activeElement?.dataset?.key;
+  $("asking").hidden = !asking.length;
+  $("asking-list").replaceChildren(...asking.map(p => row(p.name, details(p.email || "No email address"),
+    ["Decline", `Decline ${p.name}`, "decline" + p.id, e => decide(e.target, p.id, "blocked")],
+    ["Approve", `Approve ${p.name}`, "approve" + p.id, e => decide(e.target, p.id, "user"), "primary"])));
+  $("people-list").replaceChildren(...(rows.length ? rows.map(p => row(p.name, details(p.email, p.detail),
+    ...(p.in_admin_group || p.id === state.me ? [] : [["Change access", `Change access for ${p.name}`, "person" + p.id, () => openPerson(p)]])))
+    : asking.length ? [] : [el("p", "empty", "Nobody has signed in with single sign-on yet.")]));
+  refocus(focused);
+}
+
+function decide(button, id, role) {
+  act(button, $("people"), async () => {
+    try { await api("PUT", "people/" + id, { role }); } finally { refresh(); }
+  });
+}
+
+function openPerson(p) {
+  changing = p;
+  $("person-title").textContent = p.name;
+  $("person-email").textContent = p.email || "";
+  $("person").querySelector(".error").textContent = "";
+  $("person").querySelector(`[value=${p.role}]`).checked = true;
+  $("person").showModal();
+}
+$("person").querySelector("form").onsubmit = e => {
+  e.preventDefault();
+  act(e.submitter, e.target, async () => {
+    await api("PUT", "people/" + changing.id, { role: new FormData(e.target).get("role") });
+    $("person").close();
+    refresh();
+  });
+};
+
 // Activity
 
 async function loadCalls(earlier) {
@@ -300,14 +433,13 @@ $("activity-phone").onchange = () => loadCalls(false);
 $("more").onclick = () => loadCalls(true);
 
 function route() {
-  const activity = location.hash === "#activity";
-  $("activity").hidden = !activity;
-  $("phones").hidden = activity;
+  const page = location.hash === "#activity" ? "activity" : location.hash === "#people" && admin ? "people" : "phones";
+  for (const p of ["phones", "activity", "people"]) $(p).hidden = p !== page;
   for (const a of document.querySelectorAll("nav a")) {
-    if (a.hash === (activity ? "#activity" : "#phones")) a.setAttribute("aria-current", "page");
+    if (a.hash === "#" + page) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
   }
-  if (activity) loadCalls(false);
+  if (page === "activity") loadCalls(false);
 }
 window.onhashchange = () => { if (!$("app").hidden) route(); };
 

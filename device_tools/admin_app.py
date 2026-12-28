@@ -1,10 +1,13 @@
-"""The admin page and its API: add, change and remove phones, and see recent calls.
+"""The admin page and its API: add, change and remove phones, see recent calls, and decide who may.
+
+Admins manage every phone and every person. Users manage only the phones they own, once an admin has
+approved them. A person's role is looked up for each request, so changes apply at once.
 
 It lives under /admin, so it can share a hostname with the phones. Beyond this machine it insists on
 HTTPS. Changes need a custom header, which other websites can't make a browser send.
 
-People sign in with single sign-on, or with one shared password. With single sign-on set up, the password
-works only on localhost, as a way in when the provider is down.
+People sign in with single sign-on, or as the built-in admin with a password. LOCAL_ADMIN_LOGON turns the
+password on, as a way in when the provider is down.
 """
 
 import asyncio
@@ -27,6 +30,7 @@ from .hub import Hub
 from .limits import RateLimiter
 from .pairing import pairing_link
 from .sso import SignInFailed, SingleSignOn
+from .store import ADMIN, BLOCKED, USER, Account, Device
 
 log = logging.getLogger("device-tools.admin")
 
@@ -36,6 +40,7 @@ SSO_COOKIE = "__Host-device-tools-sso"
 SSO_WITHIN = 10 * 60
 SIGNED_IN_FOR = 12 * 3600
 SIGN_INS_PER_MINUTE = 5
+REMOTE_SIGN_INS_PER_MINUTE = 20  # from all addresses together, as a visitor may be able to fake theirs
 MAX_BODY = 4096
 MAX_NAME = 40
 PAGE_SIZE = 50
@@ -61,8 +66,41 @@ class Refused(Exception):
 @dataclass(frozen=True)
 class Session:
     expires: float
-    name: str | None = None           # with single sign-on
+    person: str | None = None         # with single sign-on: their account's ID
     password_hash: str | None = None  # with the password: changing it ends the session
+
+
+@dataclass(frozen=True)
+class Visitor:
+    """Who is asking. Without an account, it's whoever knows the admin password."""
+    account: Account | None = None
+
+    @property
+    def id(self) -> str | None:
+        return self.account and self.account.id
+
+    @property
+    def name(self) -> str | None:
+        return self.account and self.account.name
+
+    @property
+    def role(self) -> str:
+        return self.account.role if self.account else ADMIN
+
+    @property
+    def admin(self) -> bool:
+        return self.role == ADMIN
+
+    @property
+    def only(self) -> str | None:
+        """Whose phones they see: their own, or None for everyone's."""
+        return None if self.admin else self.id
+
+    def may_manage(self, owner: str | None) -> bool:
+        return self.admin or owner == self.id
+
+    def __str__(self):
+        return f"{self.name} ({self.id})" if self.account else "the admin password"
 
 
 def _local(request: Request) -> bool:
@@ -129,13 +167,14 @@ def build_admin_app(hub: Hub) -> Starlette:
     sso = SingleSignOn(settings, f"{settings.admin_url}{BASE}/sso/callback") if settings.oidc_issuer else None
     pages = {path: (Path(__file__).with_name("admin") / name).read_bytes() for path, (name, _) in FILES.items()}
 
-    def session_of(request: Request) -> Session | None:
+    def visitor(request: Request) -> Visitor | None:
         session = sessions.get(request.cookies.get(COOKIE, ""))
         if session is None or time.monotonic() >= session.expires:
             return None
-        if session.password_hash and session.password_hash != store.admin_password_hash():
-            return None
-        return session
+        if session.person:
+            account = store.account(session.person)
+            return account and Visitor(account)
+        return Visitor() if session.password_hash == store.admin_password_hash() else None
 
     def open_session(request: Request, response: Response, **who):
         now = time.monotonic()
@@ -147,13 +186,18 @@ def build_admin_app(hub: Hub) -> Starlette:
                             secure=request.url.scheme == "https")
         return response
 
-    def api(handler, public=False):
+    def api(handler, public=False, admin=False):
         async def run(request: Request):
             try:
                 if request.method != "GET" and request.headers.get("x-device-tools") != "admin":
                     raise Refused(403, "Use the admin page for this.")
-                if not public and session_of(request) is None:
-                    raise Refused(401, "Please sign in.")
+                if not public:
+                    who = visitor(request)
+                    if who is None or not (who.account is None or who.account.approved):
+                        raise Refused(401, "Please sign in.")  # the page then finds out why
+                    if admin and not who.admin:
+                        raise Refused(403, "Only admins can do this.")
+                    request.state.who = who
                 return await handler(request)
             except Refused as e:
                 return JSONResponse({"error": e.message}, e.status)
@@ -172,18 +216,19 @@ def build_admin_app(hub: Hub) -> Starlette:
     # Signing in
 
     async def session(request: Request):
-        current = session_of(request)
+        who = visitor(request)
         return JSONResponse({
-            "signed_in": current is not None, "name": current and current.name,
+            "signed_in": who is not None, "name": who and who.name, "role": who and who.role,
             "sso": sso and {"name": settings.oidc_name, "ready": sso.ready},
-            "password": "off" if sso and not _local(request) else "set" if store.admin_password_hash() else "unset",
+            "password": "off" if not settings.local_admin else "set" if store.admin_password_hash() else "unset",
         })
 
     async def sign_in(request: Request):
-        if sso and not _local(request):
-            raise Refused(403, "Use single sign-on.")
+        if not settings.local_admin:
+            raise Refused(403, "Signing in with a password is turned off.")
         address = request.client.host if request.client else "?"
-        if not limiter.allow(address, SIGN_INS_PER_MINUTE):
+        if not (limiter.allow(address, SIGN_INS_PER_MINUTE)
+                and (_local(request) or limiter.allow("remote", REMOTE_SIGN_INS_PER_MINUTE))):
             raise Refused(429, "Too many attempts. Wait a minute, then try again.")
         password, stored = (await _body(request)).get("password"), store.admin_password_hash()
         if stored is None:
@@ -220,9 +265,15 @@ def build_admin_app(hub: Hub) -> Starlette:
         except SignInFailed as e:
             log.warning("single sign-on refused: %s", e)
             return back(e.reason)
-        store.signed_in(person)
-        log.info("%s signed in with single sign-on", person.name)
-        return open_session(request, back(), name=person.name)
+        if not (person.in_admin_group or person.in_user_group):
+            log.warning("single sign-on refused: %s isn't in the group for admins or users", person.name)
+            gone = store.left_groups(person)
+            for token in [k for k, s in sessions.items() if gone and s.person == gone]:
+                del sessions[token]
+            return back("not_member")
+        account = store.signed_in(person)
+        log.info("%s signed in with single sign-on (%s)", Visitor(account), account.role)
+        return open_session(request, back(), person=account.id)
 
     async def sign_out(request: Request):
         sessions.pop(request.cookies.get(COOKIE, ""), None)
@@ -232,22 +283,46 @@ def build_admin_app(hub: Hub) -> Starlette:
 
     # Phones
 
-    async def state(_: Request):
-        now = store.clock()
+    def owned(who: Visitor, device_id: str) -> Device:
+        device = store.device(device_id)
+        if device is None or not who.may_manage(device.owner):  # don't tell users which other phones exist
+            raise Refused(404, "That phone has been removed.")
+        return device
+
+    def new_owner(who: Visitor, data: dict, now: str | None) -> str | None:
+        """Admins can choose any approved person, or nobody. Without a choice it stays as it is."""
+        owner = data.get("owner", now)
+        if owner == now:
+            return now
+        if not who.admin:
+            raise Refused(403, "Only admins can choose whose phone it is.")
+        account = store.account(owner) if isinstance(owner, str) else None
+        if owner is not None and not (account and account.approved):
+            raise Refused(400, "That person can't have phones yet. Approve them first.")
+        return owner
+
+    async def state(request: Request):
+        now, who = store.clock(), request.state.who
+        phones = [d for d in store.devices() if who.may_manage(d.owner)]
         return JSONResponse({
+            "me": who.id, "role": who.role,
+            "people": [{"id": a.id, "name": a.name, "email": a.email, "role": a.role, "in_admin_group": a.in_admin_group,
+                        "signed_in_s_ago": max(0, round(now - a.last_sign_in))}
+                       for a in store.accounts()] if who.admin else None,
             "tools": TOOLS,
             "phones": [{"id": d.id, "name": d.name, "tools": d.tools, "online": d.id in hub.connections,
-                        "model": d.model, "app_version": d.app_version,
+                        "model": d.model, "app_version": d.app_version, "owner": d.owner,
                         "seen_s_ago": None if d.last_seen is None else max(0, round(now - d.last_seen))}
-                       for d in store.devices()],
-            "pairings": [{**p, "expires_in_s": round(p["expires"] - now)} for p in store.pairings()],
+                       for d in phones],
+            "pairings": [{**p, "expires_in_s": round(p["expires"] - now)} for p in store.pairings()
+                         if who.may_manage(p["owner"])],
         })
 
     async def add(request: Request):
-        data = await _body(request)
-        name, tools = _name(data.get("name")), _tools(data.get("tools"))
-        code = store.create_pairing(name, tools, settings.pairing_lifetime)
-        log.info("made a pairing code for %s", name)
+        who, data = request.state.who, await _body(request)
+        name, tools, owner = _name(data.get("name")), _tools(data.get("tools")), new_owner(who, data, who.id)
+        code = store.create_pairing(name, tools, settings.pairing_lifetime, owner)
+        log.info("%s made a pairing code for %s", who, name)
         qr = None
         if settings.public_url:
             import segno
@@ -256,23 +331,24 @@ def build_admin_app(hub: Hub) -> Starlette:
                              "expires_in_s": settings.pairing_lifetime}, 201)
 
     async def cancel_pairing(request: Request):
-        if not store.cancel_pairing(request.path_params["id"]):
+        pairing = next((p for p in store.pairings() if p["id"] == request.path_params["id"]), None)
+        if not (pairing and request.state.who.may_manage(pairing["owner"]) and store.cancel_pairing(pairing["id"])):
             raise Refused(404, "That code was already used or has expired.")
         return JSONResponse({"ok": True})
 
     async def change(request: Request):
-        device_id, data = request.path_params["id"], await _body(request)
-        name, tools = _name(data.get("name")), _tools(data.get("tools"))
-        if not store.update(device_id, name, tools):
-            raise Refused(404, "That phone has been removed.")
-        log.info("changed %s (%s)", name, device_id)
+        who, data = request.state.who, await _body(request)
+        device = owned(who, request.path_params["id"])
+        name, tools, owner = _name(data.get("name")), _tools(data.get("tools")), new_owner(who, data, device.owner)
+        store.update(device.id, name, tools)
+        store.set_owner(device.id, owner)
+        log.info("%s changed %s (%s)", who, name, device.id)
         return JSONResponse({"ok": True})
 
     async def remove(request: Request):
-        device_id = request.path_params["id"]
-        if not store.revoke(device_id):
-            raise Refused(404, "That phone has already been removed.")
-        log.info("removed %s", device_id)
+        who, device = request.state.who, owned(request.state.who, request.path_params["id"])
+        store.revoke(device.id)
+        log.info("%s removed %s (%s)", who, device.name, device.id)
         await hub.drop_revoked()
         return JSONResponse({"ok": True})
 
@@ -282,10 +358,27 @@ def build_admin_app(hub: Hub) -> Starlette:
             before = float(request.query_params["before"]) if "before" in request.query_params else None
         except ValueError:
             raise Refused(400, "That isn't a valid time.") from None
-        rows = store.recent_audit(PAGE_SIZE + 1, phone, before)
+        rows = store.recent_audit(PAGE_SIZE + 1, phone, before, request.state.who.only)
         return JSONResponse({"more": len(rows) > PAGE_SIZE, "calls": [
             {"at": r["at"], "phone": r["name"], "tool": r["tool"], "outcome": r["outcome"], "ms": r["ms"]}
             for r in rows[:PAGE_SIZE]]})
+
+    # People
+
+    async def set_role(request: Request):
+        who, role = request.state.who, (await _body(request)).get("role")
+        account = store.account(request.path_params["id"])
+        if role not in (USER, ADMIN, BLOCKED):
+            raise Refused(400, "That isn't a valid role.")
+        if account is None:
+            raise Refused(404, "That person isn't known here.")
+        if account.id == who.id:
+            raise Refused(409, "You can't change your own access. Ask another admin.")
+        if account.in_admin_group:
+            raise Refused(409, f"{account.name} is an admin through {settings.oidc_name}. Change it there.")
+        store.set_role(account.id, role)
+        log.info("%s changed %s (%s) from %s to %s", who, account.name, account.id, account.role, role)
+        return JSONResponse({"ok": True})
 
     return Starlette(
         middleware=[Middleware(_Guard), Middleware(TrustedHostMiddleware, allowed_hosts=settings.admin_hosts, www_redirect=False)],
@@ -306,5 +399,6 @@ def build_admin_app(hub: Hub) -> Starlette:
                 Route("/api/pairings/{id}", api(cancel_pairing), methods=["DELETE"]),
                 Route("/api/phones/{id}", api(change), methods=["PUT"]),
                 Route("/api/phones/{id}", api(remove), methods=["DELETE"]),
+                Route("/api/people/{id}", api(set_role, admin=True), methods=["PUT"]),
             ]),
         ])

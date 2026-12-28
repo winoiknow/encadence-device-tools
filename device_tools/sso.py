@@ -1,7 +1,8 @@
 """Signing in to the admin page with OpenID Connect (Authentik, Keycloak and others).
 
 The authorization code flow with PKCE, state and nonce. Those three wait in the visitor's own cookie,
-so half-finished sign-ins take no memory here. Only members of the admin group get in.
+so half-finished sign-ins take no memory here. This says who someone is and which of our two groups they're
+in; admin_app.py decides what they may do.
 """
 
 import asyncio
@@ -40,6 +41,12 @@ class Person:
     subject: str  # the provider's permanent ID for this person
     name: str
     email: str | None
+    in_admin_group: bool
+    in_user_group: bool
+
+
+def _printable(value, limit: int) -> str:
+    return "".join(c for c in value if c.isprintable()).strip()[:limit] if isinstance(value, str) else ""
 
 
 def _secure(url: str) -> bool:
@@ -106,7 +113,7 @@ class SingleSignOn:
         return f"{endpoint}{'&' if '?' in endpoint else '?'}{query}", ".".join((state, nonce, verifier))
 
     async def finish(self, query, kept: str) -> Person:
-        """Check the visitor's return from the provider; returns who they are if they may come in."""
+        """Check the visitor's return from the provider; returns who they are."""
         state, nonce, verifier = parts if len(parts := kept.split(".")) == 3 else ("", "", "")
         if not state or not hmac.compare_digest(state.encode(), query.get("state", "").encode()):
             raise SignInFailed("expired", "the state doesn't match this browser")
@@ -119,12 +126,13 @@ class SingleSignOn:
             "client_id": s.oidc_client_id, "client_secret": s.oidc_client_secret, "code_verifier": verifier,
         }))
         claims = await self._claims(tokens.get("id_token"), nonce)
-        name = next((str(claims[k])[:80] for k in ("name", "preferred_username", "email") if claims.get(k)), "Admin")
+        name = next((n for k in ("name", "preferred_username", "email") if (n := _printable(claims.get(k), 80))), "No name")
         groups = claims.get("groups")
-        if not isinstance(groups, list) or s.oidc_admin_group not in groups:
-            raise SignInFailed("not_admin", f"{name} isn't in the group {s.oidc_admin_group!r}")
-        email = claims.get("email")
-        return Person(claims["iss"], claims["sub"], name, email if isinstance(email, str) else None)
+        if not isinstance(groups, list):
+            groups = []
+        return Person(claims["iss"], claims["sub"], name, _printable(claims.get("email"), 200) or None,
+                      in_admin_group=s.oidc_admin_group in groups,
+                      in_user_group=bool(s.oidc_user_group) and s.oidc_user_group in groups)
 
     async def _claims(self, id_token, nonce: str) -> dict:
         if not isinstance(id_token, str):

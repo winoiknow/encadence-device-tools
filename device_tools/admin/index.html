@@ -16,6 +16,7 @@
   <p id="problem" class="error" role="alert"></p>
   <a id="sso" class="button primary" href="sso/login" hidden></a>
   <p id="sso-setup" hidden>Single sign-on isn't set up on the server yet.</p>
+  <p id="no-way-in" hidden>Signing in is turned off. Set up single sign-on on the server, or set <code>LOCAL_ADMIN_LOGON=True</code>.</p>
   <form id="sign-in-form">
     <input type="text" name="username" value="admin" autocomplete="username" hidden>
     <label for="password">Admin password</label>
@@ -29,21 +30,29 @@
   </div>
 </main>
 
+<main id="not-yet" class="narrow" hidden>
+  <h1 id="not-yet-title"></h1>
+  <p id="not-yet-text" role="status"></p>
+  <p id="not-yet-who" class="hint"></p>
+  <button class="sign-out">Sign out</button>
+</main>
+
 <div id="app" hidden>
   <header>
     <h1>Device Tools</h1>
     <nav>
       <a href="#phones">Phones</a>
       <a href="#activity">Activity</a>
+      <a href="#people" id="people-link" hidden>People <span id="people-count" class="count" hidden></span></a>
     </nav>
     <span id="who" class="hint"></span>
-    <button id="sign-out" class="quiet">Sign out</button>
+    <button class="sign-out quiet">Sign out</button>
   </header>
   <p id="offline" class="notice" role="status" hidden>Can't reach the server. Trying again…</p>
 
   <main id="phones">
     <div class="bar">
-      <h2>Phones</h2>
+      <h2 id="phones-title">Phones</h2>
       <button id="add" class="primary">Add phone</button>
     </div>
     <div id="phone-list"></div>
@@ -62,6 +71,17 @@
     <ul id="calls"></ul>
     <button id="more" hidden>Show earlier</button>
   </main>
+
+  <main id="people" hidden>
+    <div class="bar"><h2>People</h2></div>
+    <p class="error" role="alert"></p>
+    <section id="asking" hidden>
+      <h3>Waiting for approval</h3>
+      <div id="asking-list"></div>
+    </section>
+    <div id="people-list"></div>
+    <p class="hint">People appear here after they first sign in. Approved people manage their own phones. Admins manage every phone and everyone's access.</p>
+  </main>
 </div>
 
 <dialog id="edit" aria-labelledby="edit-title">
@@ -71,6 +91,11 @@
     <label for="name">Name</label>
     <input id="name" maxlength="40" required autocomplete="off" placeholder="Mom's Pixel" aria-describedby="name-hint">
     <p id="name-hint" class="hint">Whose phone it is, so you can tell them apart. The page also shows the model the phone reports.</p>
+    <div id="owner-row">
+      <label for="owner">Who manages it</label>
+      <select id="owner" aria-describedby="owner-hint"></select>
+      <p id="owner-hint" class="hint">They can change or remove it and see its activity. Admins always can.</p>
+    </div>
     <fieldset>
       <legend>What the assistant may do on it</legend>
       <div id="tool-list"></div>
@@ -94,6 +119,25 @@
     <button type="button" class="close">Keep it</button>
     <button type="button" id="confirm-remove" class="danger filled">Remove phone</button>
   </div>
+</dialog>
+
+<dialog id="person" aria-labelledby="person-title">
+  <h2 id="person-title"></h2>
+  <p id="person-email" class="hint"></p>
+  <form>
+    <fieldset>
+      <legend>Access</legend>
+      <label class="tool"><input type="radio" name="role" value="user"><span>User<small>Manages only their own phones</small></span></label>
+      <label class="tool"><input type="radio" name="role" value="admin"><span>Admin<small>Manages every phone and everyone's access</small></span></label>
+      <label class="tool"><input type="radio" name="role" value="blocked"><span>No access<small>Can't use this page. Phones they already paired keep working until you remove them.</small></span></label>
+    </fieldset>
+    <p class="error" role="alert"></p>
+    <div class="actions">
+      <span></span>
+      <button type="button" class="close">Cancel</button>
+      <button class="primary">Save</button>
+    </div>
+  </form>
 </dialog>
 
 <dialog id="pair" aria-labelledby="pair-title">

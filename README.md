@@ -53,18 +53,35 @@ to the phones' hostname, going to port 8772. It refuses plain HTTP from other ma
 
 **Single sign-on** (needed if that hostname is on the internet). In your provider, such as Authentik,
 create an OAuth2/OpenID application with the redirect address `<PUBLIC_URL>/admin/sso/callback` and a
-signing key, then fill in the `OIDC_` settings in `.env` and restart. Only members of `OIDC_ADMIN_GROUP`
-get in; the provider must send a `groups` claim, as Authentik does. Taking someone out of the group stops
-their next sign-in. To end a session they already have, restart the server.
+signing key, then fill in the `OIDC_` settings in `.env` and restart. The provider must send a `groups` claim, as
+Authentik does, and let both groups below use the application.
 
-**A shared password.** Set one of at least 12 characters:
+| Who | What they can do |
+|---|---|
+| Members of `OIDC_ADMIN_GROUP` | Admins at once. Only the provider can change that |
+| Members of `OIDC_USER_GROUP` | Wait for an admin's approval, then add and manage their own phones |
+| People an admin makes an admin | Manage every phone and person, and can make others admins |
+| Anyone else | Can't sign in |
+
+Admins approve people under **People**, and choose who manages each phone. Whoever manages a phone can
+also change what the assistant may do on it, so leave a phone to admins if its user shouldn't decide that.
+Leave `OIDC_USER_GROUP` empty to let only admins in.
+
+Changes under People apply at once. Phones keep working when their owner loses access, until they are
+removed. Taking someone out of a group at the provider counts from their next sign-in; to end a session
+they already have, restart the server.
+
+**The built-in admin** signs in with a password. Set one of at least 12 characters:
 
 ```sh
 docker compose exec device-tools python -m device_tools set-admin-password
 ```
 
-Without single sign-on, everyone uses it, so keep the page off the internet. With single sign-on, it works
-only on localhost, for when the provider is down. From another computer, use an SSH tunnel:
+`LOCAL_ADMIN_LOGON` in `.env` turns this on (`True`) or off (`False`) everywhere. Left empty, it's on only
+without single sign-on. With single sign-on, keep it `False`. If the provider breaks, set it to `True`,
+restart the server, and sign in with the password on the same page. Set it back when the provider works.
+
+If the page itself can't be reached, use an SSH tunnel:
 `ssh -L 8772:<admin address>:8772 <server>`, then `http://localhost:8772`.
 
 A sign-in lasts 12 hours, or until the server restarts.
@@ -80,7 +97,7 @@ These work while the server runs. Put `docker compose exec device-tools python -
 | `phones` | Lists phones: ID, name, online or last seen, tools |
 | `allow <id> navigate,show_map` | Changes a phone's tools at once; also `all` or `none` |
 | `revoke <id>` | Removes a phone and disconnects it |
-| `set-admin-password` | Sets or changes the admin page's password |
+| `set-admin-password` | Sets or changes the built-in admin's password |
 | `audit` | Shows recent calls: phone, tool, outcome and time taken |
 
 The audit log and server log never hold contacts, numbers, messages or places. Audit records are kept
