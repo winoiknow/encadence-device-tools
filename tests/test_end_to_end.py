@@ -61,7 +61,8 @@ async def test_calls_never_cross_between_phones(rig):
 async def test_wrong_code_never_falls_back_to_the_only_phone(rig):
     async with rig() as r, r.phone() as phone:
         for bad in ("", phone.code.upper(), phone.code[:-1], "amber-fox-0000"):
-            assert "session code" in (await r.call("show_map", bad, query="park"))["error"]
+            error = (await r.call("show_map", bad, query="park"))["error"]
+            assert ("session code" if bad else "no phone is connected") in error
         assert phone.calls == []
 
 

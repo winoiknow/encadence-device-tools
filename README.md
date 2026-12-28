@@ -39,6 +39,10 @@ mcp_servers:
 
 `hermes -p <profile> mcp test phone` should list the seven tools.
 
+Then add the [phone-session](https://github.com/winoiknow/hermes-phone-session) plugin to the same profile. It
+fills in each conversation's session code. Without it the model has to copy the code itself, and sometimes
+says the phone isn't connected when it is.
+
 ## Manage phones
 
 These work while the server runs. Put `docker compose exec device-tools python -m device_tools` before each:

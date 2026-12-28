@@ -21,6 +21,7 @@ READ_ONLY = {"lookup_contact"}
 PER_MINUTE = {"place_call": 5, "send_sms": 5}
 ALL_TOOLS_PER_MINUTE = 30
 
+NO_CODE = "no phone is connected to this conversation"
 UNKNOWN_CODE = "unknown or expired session code; use the one given in this conversation, and don't guess"
 
 
@@ -122,6 +123,9 @@ class Hub:
             return device.id if device else None, outcome, {"ok": False, "error": message}
 
         # Never fall back to another phone, even if only one is paired.
+        device = None
+        if not code:
+            return refuse("no_code", NO_CODE)
         device = self.store.device_for_code(code, self.settings.code_lifetime)
         if device is None:
             return refuse("unknown_code", UNKNOWN_CODE)

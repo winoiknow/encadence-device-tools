@@ -16,9 +16,10 @@ from .hub import Hub
 
 log = logging.getLogger("device-tools.mcp")
 
+# Optional so that a model can just make the call: Hermes' phone-session plugin fills the code in.
 Code = Annotated[str, Field(max_length=64, description=(
-    "The phone session code given at the start of this conversation, copied exactly. If there are several, "
-    "use the latest. If there is none, don't call this tool."))]
+    "Leave this out; it is filled in for you. Only if your instructions give a phone session code, copy the "
+    "latest one exactly."))]
 Text = Annotated[str, Field(min_length=1, max_length=500)]
 Result = dict[str, object]
 
@@ -37,13 +38,13 @@ def build_mcp(hub: Hub) -> MCPServer:
         "'ok' is true, and give the reason if it is false."))
 
     @mcp.tool(annotations=LOOKUP)
-    async def lookup_contact(session_code: Code, query: Text) -> Result:
+    async def lookup_contact(query: Text, session_code: Code = "") -> Result:
         """Find people in the phone's contacts. Use it when a name could mean several people; place_call and
         send_sms can look up a clear name by themselves."""
         return await hub.call(session_code, "lookup_contact", {"query": query})
 
     @mcp.tool(annotations=ACTION)
-    async def place_call(session_code: Code, name: Text | None = None, number: Text | None = None) -> Result:
+    async def place_call(name: Text | None = None, number: Text | None = None, session_code: Code = "") -> Result:
         """Call someone from the user's phone. Give the contact's name as the user said it, or a number only if
         the user or lookup_contact gave it. The phone shows a short countdown so the user can cancel; no need
         to ask for confirmation first."""
@@ -56,30 +57,31 @@ def build_mcp(hub: Hub) -> MCPServer:
         return await hub.call(session_code, "place_call", _given(name=name, number=number))
 
     @mcp.tool(annotations=ACTION)
-    async def send_sms(session_code: Code, to: Text,
-                       body: Annotated[str, Field(min_length=1, max_length=1600)]) -> Result:
+    async def send_sms(to: Text, body: Annotated[str, Field(min_length=1, max_length=1600)],
+                       session_code: Code = "") -> Result:
         """Send a text message from the user's phone. 'to' is a contact's name as the user said it, or a number.
-        'body' must be what the user told you to say. If they haven't said, don't call this and don't make up a
-        message: ask them "What should it say?" and wait for the answer.
+        'body' must be what the user told you to say. If they haven't told you, don't call this and don't make up
+        a message. Reply to the user with "What should it say?" instead, and wait for their answer.
         The phone shows a short countdown so the user can cancel."""
         if MASKED.search(to):
             return BAD_NUMBER
         return await hub.call(session_code, "send_sms", {"to": to, "body": body})
 
     @mcp.tool(annotations=ACTION)
-    async def music_control(session_code: Code, action: Literal["play", "pause", "next", "previous"]) -> Result:
+    async def music_control(action: Literal["play", "pause", "next", "previous"], session_code: Code = "") -> Result:
         """Control whatever is playing on the user's phone."""
         return await hub.call(session_code, "music_control", {"action": action})
 
     @mcp.tool(annotations=ACTION)
-    async def navigate(session_code: Code, destination: Text) -> Result:
+    async def navigate(destination: Text, session_code: Code = "") -> Result:
         """Start directions to a place or address on the user's phone."""
         return await hub.call(session_code, "navigate", {"destination": destination})
 
     @mcp.tool(annotations=ACTION)
-    async def show_map(session_code: Code, query: Text | None = None,
+    async def show_map(query: Text | None = None,
                        latitude: Annotated[float, Field(ge=-90, le=90)] | None = None,
-                       longitude: Annotated[float, Field(ge=-180, le=180)] | None = None) -> Result:
+                       longitude: Annotated[float, Field(ge=-180, le=180)] | None = None,
+                       session_code: Code = "") -> Result:
         """Show a place, address or search on the user's phone in their maps app, without starting directions.
         For nearby places, find the place first and pass its coordinates, with its name as the query."""
         if (latitude is None) != (longitude is None) or (latitude is None and not query):
@@ -87,8 +89,8 @@ def build_mcp(hub: Hub) -> MCPServer:
         return await hub.call(session_code, "show_map", _given(query=query, latitude=latitude, longitude=longitude))
 
     @mcp.tool(annotations=ACTION)
-    async def open_url(session_code: Code,
-                       url: Annotated[str, Field(max_length=2000, pattern=r"^[Hh][Tt][Tt][Pp][Ss]?://")]) -> Result:
+    async def open_url(url: Annotated[str, Field(max_length=2000, pattern=r"^[Hh][Tt][Tt][Pp][Ss]?://")],
+                       session_code: Code = "") -> Result:
         """Open a web page in the browser on the user's phone. Use it when the user asks to see or open a page,
         not to look something up yourself."""
         return await hub.call(session_code, "open_url", {"url": url})

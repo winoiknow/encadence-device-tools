@@ -105,16 +105,14 @@ the contact lookup four more times after fixing the simulated phone's answer.
 - Skylar uses the phone tools; the webhook instructions apply only when a conversation gives a webhook
   address. With simulated phones, 33 of 35 repeat requests passed after a fix for numbers sent as names.
 - On a real Pixel 8 Pro over 5G with the VPN on: pairing, then map, text and call by voice, all worked.
-- Not tested yet: changing networks, long sleep, and working without the VPN.
+- Working without the VPN over 5G, and changing between Wi-Fi, 5G and the VPN, both worked.
+- Skylar sometimes said there was no session code when there was one, whatever the instructions said. The
+  `phone-session` Hermes plugin now fills the code in: 120 of 120 simulated requests, with four phones at
+  once, and by voice. The code is optional in the tools; calls without a valid one are still refused.
+- Not tested yet: long sleep.
 
 ## Open questions
 
-1. Should a small Hermes plugin fill in the session code instead of the model? Hermes 1.1.1 has a
-   `pre_tool_call` hook that receives the conversation ID and can change a call's arguments, so it looks
-   possible. The plugin would also need to learn which code belongs to which conversation. Decide before
-   a second person is added.
-2. How often does Hermes claim success without calling the tool? It happened once in testing, after a
+1. How often does Hermes claim success without calling the tool? It happened once in testing, after a
    made-up history that showed a success with no tool call. It didn't happen by voice.
-3. Skylar's current phone skill and `SOUL.md` describe the old webhook. They didn't mislead it in the
-   trial, where no webhook address was given, but should go when the real tools are switched on, also for speed.
-4. Can Hermes keep the phone tools loaded, rather than looking each one up first? That would save time.
+2. Can Hermes keep the phone tools loaded, rather than looking each one up first? That would save time.
