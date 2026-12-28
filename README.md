@@ -5,7 +5,8 @@ Lets a [Hermes](https://hermes-agent.nousresearch.com/) agent use tools on phone
 Phones connect out to this server; Hermes reaches it through MCP.
 
 **Status: works with the Android app from v0.10.0, tested with one phone at home and over 5G.**
-[PLAN.md](PLAN.md) has the design and phases, and [PROTOCOL.md](PROTOCOL.md) what the app must do.
+[USER_GUIDE.md](USER_GUIDE.md) walks people through setting up their phone. [PLAN.md](PLAN.md) has the
+design and phases, and [PROTOCOL.md](PROTOCOL.md) what the app must do.
 
 Tools: `lookup_contact`, `place_call`, `send_sms`, `music_control`, `navigate`, `show_map`, `open_url`.
 
