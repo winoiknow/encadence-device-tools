@@ -64,8 +64,8 @@ phone having one. The badge covers the phone to NPMPlus, not the internal networ
 |---|---|---|
 | **0. Prove it** (done) | Dummy MCP server with a fake `show_map` | Hermes calls it by voice, copies the session code reliably and speaks the result |
 | **1. Server** (done) | MCP, phone WebSocket, pairing, session codes, per-phone tool permissions, mTLS setting, audit log, fake phone for tests | All 7 tools work against the fake phone |
-| **2. Android** | `DeviceChannel`, QR pairing, session codes, badge, reconnect on network change, connection check each conversation; webhook kept as a fallback setting | All 7 tools work on the LAN |
-| **3. Drop the VPN** | Publish the phone port through NPMPlus; test cellular, roaming, idle overnight, server restart | A few days of normal use with WireGuard off |
+| **2. Android** (done) | `DeviceChannel`, QR pairing, session codes, badge, reconnect on network change, connection check each conversation; webhook kept as a fallback setting | All 7 tools work on the LAN |
+| **3. Drop the VPN** (works; a few days of use to go) | Publish the phone port through NPMPlus; test cellular, roaming, idle overnight, server restart | A few days of normal use with WireGuard off |
 | **4. Clean up** | Remove the webhook server, the token in the prompt and the old Hermes instructions | Nothing listens on the phone |
 | **5. Family ready** | Admin page, per-phone realtime credentials, setup guide, second phone | Calls never cross between two phones; removing one doesn't affect the other |
 | **6. mTLS for tools** | Keystore key, CSR during pairing, renewal, revocation, re-pairing after expiry | Phones without a valid certificate are refused |
@@ -109,7 +109,7 @@ the contact lookup four more times after fixing the simulated phone's answer.
 - Skylar sometimes said there was no session code when there was one, whatever the instructions said. The
   `phone-session` Hermes plugin now fills the code in: 120 of 120 simulated requests, with four phones at
   once, and by voice. The code is optional in the tools; calls without a valid one are still refused.
-- Not tested yet: long sleep.
+- After a night asleep, map and directions worked first try over 5G (2026-12-28).
 
 ## Open questions
 

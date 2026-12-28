@@ -4,7 +4,7 @@ Lets a [Hermes](https://hermes-agent.nousresearch.com/) agent use tools on phone
 [GrapheneOS voice assistant](https://github.com/winoiknow/android-assistant-grapheneos), without a VPN.
 Phones connect out to this server; Hermes reaches it through MCP.
 
-**Status: the server works with a simulated phone (Phase 1). The Android app can't use it yet.**
+**Status: works with the Android app from v0.10.0, tested with one phone at home and over 5G.**
 [PLAN.md](PLAN.md) has the design and phases, and [PROTOCOL.md](PROTOCOL.md) what the app must do.
 
 Tools: `lookup_contact`, `place_call`, `send_sms`, `music_control`, `navigate`, `show_map`, `open_url`.
