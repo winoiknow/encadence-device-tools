@@ -1,4 +1,4 @@
-"""What must survive a restart: phones, pairing codes, session codes, the admin password and the audit log.
+"""What must survive a restart: phones, people, pairing codes, session codes, the admin password and the audit log.
 
 Tokens and pairing codes are stored only as SHA-256 hashes. Both are long and random, so a fast hash
 is enough. The admin password is chosen by a person, so it gets a slow one. The admin commands open the same file from another process, hence WAL mode.
@@ -17,10 +17,11 @@ CREATE TABLE IF NOT EXISTS devices (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, tools TEXT NOT NULL,
   created REAL NOT NULL, last_seen REAL, revoked REAL,
   cert_fingerprint TEXT,  -- for mTLS (Phase 6)
-  model TEXT, app_version TEXT  -- as the phone reports them
+  model TEXT, app_version TEXT,  -- as the phone reports them
+  owner TEXT, owner_since REAL   -- people.id, or NULL if only admins manage it
 );
 CREATE TABLE IF NOT EXISTS pairings (
-  code_hash TEXT PRIMARY KEY, name TEXT NOT NULL, tools TEXT NOT NULL, expires REAL NOT NULL
+  code_hash TEXT PRIMARY KEY, name TEXT NOT NULL, tools TEXT NOT NULL, expires REAL NOT NULL, owner TEXT
 );
 CREATE TABLE IF NOT EXISTS session_codes (
   code TEXT PRIMARY KEY, device_id TEXT NOT NULL REFERENCES devices(id), created REAL NOT NULL
@@ -30,11 +31,23 @@ CREATE TABLE IF NOT EXISTS audit (
 );
 CREATE TABLE IF NOT EXISTS people (  -- who has signed in with single sign-on
   issuer TEXT NOT NULL, subject TEXT NOT NULL, name TEXT NOT NULL, email TEXT, last_sign_in REAL NOT NULL,
+  id TEXT, role TEXT NOT NULL DEFAULT 'pending',  -- the role an admin gave them here
+  in_admin_group INTEGER NOT NULL DEFAULT 0,      -- at their last sign-in; makes them an admin whatever the role
   PRIMARY KEY (issuer, subject)
 );
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS audit_at ON audit(at);
 """
+
+# Columns that older databases lack.
+ADDED = {
+    "devices": {"model": "TEXT", "app_version": "TEXT", "owner": "TEXT", "owner_since": "REAL"},
+    "pairings": {"owner": "TEXT"},
+    # Before roles, only members of the admin group could sign in.
+    "people": {"id": "TEXT", "role": "TEXT NOT NULL DEFAULT 'pending'", "in_admin_group": "INTEGER NOT NULL DEFAULT 1"},
+}
+
+PENDING, USER, ADMIN, BLOCKED = "pending", "user", "admin", "blocked"
 
 # No 0/O, 1/I/L or U, so codes are easy to read out and type.
 PAIRING_ALPHABET = "23456789ABCDEFGHJKMNPQRSTVWXYZ"
@@ -48,6 +61,26 @@ class Device:
     last_seen: float | None
     model: str | None = None
     app_version: str | None = None
+    owner: str | None = None
+
+
+@dataclass(frozen=True)
+class Account:
+    """Someone who has signed in with single sign-on."""
+    id: str
+    name: str
+    email: str | None
+    given_role: str
+    in_admin_group: bool
+    last_sign_in: float
+
+    @property
+    def role(self) -> str:
+        return ADMIN if self.in_admin_group else self.given_role
+
+    @property
+    def approved(self) -> bool:
+        return self.role in (USER, ADMIN)
 
 
 def _hash(secret: str) -> str:
@@ -69,20 +102,23 @@ class Store:
         self._db.row_factory = sqlite3.Row
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.executescript(SCHEMA)
-        have = {r["name"] for r in self._db.execute("PRAGMA table_info(devices)")}
-        for column in ("model", "app_version"):  # databases from before these existed
-            if column not in have:
-                self._db.execute(f"ALTER TABLE devices ADD COLUMN {column} TEXT")
+        for table, columns in ADDED.items():
+            have = {r["name"] for r in self._db.execute(f"PRAGMA table_info({table})")}
+            for column, kind in columns.items():
+                if column not in have:
+                    self._db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+        self._db.execute("UPDATE people SET id=lower(hex(randomblob(8))) WHERE id IS NULL")
+        self._db.execute("CREATE UNIQUE INDEX IF NOT EXISTS people_id ON people(id)")
 
     def close(self):
         self._db.close()
 
     # Pairing
 
-    def create_pairing(self, name: str, tools, lifetime: float) -> str:
+    def create_pairing(self, name: str, tools, lifetime: float, owner: str | None = None) -> str:
         code = "".join(secrets.choice(PAIRING_ALPHABET) for _ in range(12))
-        self._db.execute("INSERT INTO pairings VALUES (?,?,?,?)",
-                         (_hash(code), name, json.dumps(list(tools)), self.clock() + lifetime))
+        self._db.execute("INSERT INTO pairings (code_hash,name,tools,expires,owner) VALUES (?,?,?,?,?)",
+                         (_hash(code), name, json.dumps(list(tools)), self.clock() + lifetime, owner))
         return "-".join(code[i:i + 4] for i in range(0, 12, 4))
 
     def redeem_pairing(self, code: str) -> tuple[Device, str] | None:
@@ -91,8 +127,10 @@ class Store:
         if row is None or row["expires"] <= self.clock():
             return None
         device_id, token = secrets.token_hex(8), secrets.token_urlsafe(32)
-        self._db.execute("INSERT INTO devices (id,name,token_hash,tools,created) VALUES (?,?,?,?,?)",
-                         (device_id, row["name"], _hash(token), row["tools"], self.clock()))
+        now = self.clock()
+        self._db.execute(
+            "INSERT INTO devices (id,name,token_hash,tools,created,owner,owner_since) VALUES (?,?,?,?,?,?,?)",
+            (device_id, row["name"], _hash(token), row["tools"], now, row["owner"], now))
         return self.device(device_id), token
 
     @staticmethod
@@ -102,7 +140,7 @@ class Store:
 
     def pairings(self) -> list[dict]:
         """Codes still waiting to be used."""
-        return [{"id": r["code_hash"][:16], "name": r["name"], "expires": r["expires"]} for r in self._db.execute(
+        return [{"id": r["code_hash"][:16], "name": r["name"], "expires": r["expires"], "owner": r["owner"]} for r in self._db.execute(
             "SELECT * FROM pairings WHERE expires>? ORDER BY expires", (self.clock(),))]
 
     def cancel_pairing(self, pairing_id: str) -> bool:
@@ -114,7 +152,7 @@ class Store:
     @staticmethod
     def _device(row) -> Device | None:
         return row and Device(row["id"], row["name"], tuple(json.loads(row["tools"])), row["last_seen"],
-                             row["model"], row["app_version"])
+                             row["model"], row["app_version"], row["owner"])
 
     def device(self, device_id: str) -> Device | None:
         return self._device(self._db.execute(
@@ -142,6 +180,11 @@ class Store:
         return self._db.execute("UPDATE devices SET name=?, tools=? WHERE id=? AND revoked IS NULL",
                                 (name, json.dumps(list(tools)), device_id)).rowcount == 1
 
+    def set_owner(self, device_id: str, owner: str | None):
+        """The new owner sees only what happens from now on, not the last owner's activity."""
+        self._db.execute("UPDATE devices SET owner=?1, owner_since=?2 WHERE id=?3 AND owner IS NOT ?1",
+                         (owner, self.clock(), device_id))
+
     def revoke(self, device_id: str) -> bool:
         return self._db.execute("UPDATE devices SET revoked=? WHERE id=? AND revoked IS NULL",
                                 (self.clock(), device_id)).rowcount == 1
@@ -165,17 +208,48 @@ class Store:
     def audit(self, call_id: str, device_id: str | None, tool: str, outcome: str, ms: int):
         self._db.execute("INSERT INTO audit VALUES (?,?,?,?,?,?)", (self.clock(), call_id, device_id, tool, outcome, ms))
 
-    def recent_audit(self, limit: int = 50, device_id: str | None = None, before: float | None = None) -> list[dict]:
+    def recent_audit(self, limit: int = 50, device_id: str | None = None, before: float | None = None,
+                     owner: str | None = None) -> list[dict]:
         return [dict(r) for r in self._db.execute(
             "SELECT a.*, d.name FROM audit a LEFT JOIN devices d ON d.id=a.device_id "
-            "WHERE (?1 IS NULL OR a.device_id=?1) AND (?2 IS NULL OR a.at<?2) ORDER BY a.at DESC LIMIT ?3",
-            (device_id, before, limit))]
+            "WHERE (?1 IS NULL OR a.device_id=?1) AND (?2 IS NULL OR a.at<?2) "
+            "AND (?4 IS NULL OR (d.owner=?4 AND a.at>=d.owner_since)) ORDER BY a.at DESC LIMIT ?3",
+            (device_id, before, limit, owner))]
 
-    # Admins
+    # People
 
-    def signed_in(self, person):
-        self._db.execute("INSERT OR REPLACE INTO people VALUES (?,?,?,?,?)",
-                         (person.issuer, person.subject, person.name, person.email, self.clock()))
+    def signed_in(self, person) -> Account:
+        """Record a sign-in. Newcomers are pending; a role given earlier is kept."""
+        return self._account(self._db.execute(
+            "INSERT INTO people (issuer,subject,name,email,last_sign_in,id,role,in_admin_group) VALUES (?,?,?,?,?,?,?,?) "
+            "ON CONFLICT (issuer,subject) DO UPDATE SET name=excluded.name, email=excluded.email, "
+            "last_sign_in=excluded.last_sign_in, in_admin_group=excluded.in_admin_group RETURNING *",
+            (person.issuer, person.subject, person.name, person.email, self.clock(), secrets.token_hex(8), PENDING,
+             int(person.in_admin_group))).fetchone())
+
+    def left_groups(self, person) -> str | None:
+        """The provider no longer lets this person in; returns their ID if they had been here."""
+        row = self._db.execute("UPDATE people SET in_admin_group=0 WHERE issuer=? AND subject=? RETURNING id",
+                               (person.issuer, person.subject)).fetchone()
+        return row and row[0]
+
+    @staticmethod
+    def _account(row) -> Account | None:
+        return row and Account(row["id"], row["name"], row["email"], row["role"], bool(row["in_admin_group"]),
+                               row["last_sign_in"])
+
+    def account(self, account_id: str) -> Account | None:
+        return self._account(self._db.execute("SELECT * FROM people WHERE id=?", (account_id,)).fetchone())
+
+    def accounts(self) -> list[Account]:
+        return [self._account(r) for r in self._db.execute("SELECT * FROM people ORDER BY name COLLATE NOCASE, id")]
+
+    def set_role(self, account_id: str, role: str):
+        self._db.execute("UPDATE people SET role=? WHERE id=?", (role, account_id))
+        if role == BLOCKED:
+            self._db.execute("DELETE FROM pairings WHERE owner=?", (account_id,))
+
+    # The admin password
 
     def set_admin_password(self, password: str):
         salt = secrets.token_bytes(16)

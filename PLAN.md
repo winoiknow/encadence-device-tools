@@ -33,10 +33,14 @@ Admin ──https, single sign-on──> NPMPlus ──> admin port
 - **Calls have an ID and an expiry, and nothing is queued for an offline phone.** If the connection
   drops after a call was delivered, report "outcome unknown" and never retry automatically.
 - **Audit log and rate limits**, without message contents.
-- **Single sign-on for admins.** Members of one group manage every phone; a shared password is only for
-  emergencies on the server. The page doesn't limit visitors by address: NPMPlus believes an address a
-  visitor claims. Each person's permanent ID is recorded, so phones can get owners later.
-- **Later: a user portal.** People manage their own phones, and admins can delegate.
+- **Single sign-on.** The provider's admin group manages everything; a built-in admin with a
+  password (`LOCAL_ADMIN_LOGON`) is only for when the provider is down. The page doesn't limit visitors by address: NPMPlus believes an address a
+  visitor claims. People are recognized by the provider's permanent ID, never by name or email.
+- **Two approvals for users.** They need the provider's user group and then an admin's approval here. After
+  that they manage only their own phones. Any admin can make others admins, but nobody can change their own
+  access or that of the provider's admins, so a delegated admin can't lock the real ones out.
+- **Roles are checked on every request**, so approving or removing someone applies at once. A phone's new
+  owner doesn't see its earlier activity.
 - **Stack:** Python, the official MCP SDK, SQLite, Docker Compose.
 
 ## Encryption
@@ -122,6 +126,9 @@ the contact lookup four more times after fixing the simulated phone's answer.
   in Chrome at desktop and phone size, with simulated phones.
 - It is live at `/admin` with single sign-on through Authentik, and signing in works. A real phone reports its
   model. Not tested yet: pairing a real phone from the page, and running it in Docker.
+
+- The user portal is written: approval, phone owners, and admins made by admins. Tested in Chrome with
+  stand-in accounts and simulated phones. It is live, and approving a real Authentik user works.
 
 ## Open questions
 
