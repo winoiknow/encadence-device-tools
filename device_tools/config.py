@@ -1,6 +1,5 @@
 """Settings, read from the environment (see .env.example)."""
 
-import ipaddress
 import os
 from dataclasses import dataclass, field
 
@@ -20,11 +19,17 @@ class Settings:
     admin_port: int = 8772
     allowed_hosts: list[str] = field(default_factory=lambda: ["127.0.0.1", "localhost"])
     admin_hosts: list[str] = field(default_factory=lambda: ["127.0.0.1", "localhost"])
-    admin_allow: list = field(default_factory=list)  # networks the admin page may be opened from; empty: any
-    admin_deny: list = field(default_factory=list)   # exceptions to those
     trusted_proxies: str = ""
     public_url: str = ""
     mtls: str = "off"
+
+    # Single sign-on for the admin page. Setting the issuer turns the shared password off, except on localhost.
+    oidc_issuer: str = ""
+    oidc_client_id: str = ""
+    oidc_client_secret: str = field(default="", repr=False)
+    oidc_admin_group: str = ""  # only its members get in
+    oidc_name: str = "single sign-on"  # for the button
+    admin_url: str = ""         # the admin page's address without /admin, for the redirect
 
     # Timings, in seconds.
     start_within: float = 10       # the phone must start a call within this, or drop it
@@ -40,6 +45,8 @@ class Settings:
     def __post_init__(self):
         if len(self.mcp_key) < 32:
             raise SystemExit("DEVICE_TOOLS_KEY must be at least 32 characters (try: openssl rand -hex 32)")
+        if self.oidc_issuer and not self.oidc_issuer.startswith(("https://", "http://127.0.0.1:", "http://localhost:")):
+            raise SystemExit("OIDC_ISSUER must start with https://")
         if self.mtls != "off":
             # Refuse rather than pretend: nothing checks phone certificates until Phase 6.
             raise SystemExit(f"MTLS={self.mtls} isn't available yet; only 'off' is")
@@ -53,13 +60,6 @@ def _hosts(text: str) -> list[str]:
     return [h.strip() for h in text.split(",") if h.strip()]
 
 
-def networks(name: str, text: str) -> list:
-    try:
-        return [ipaddress.ip_network(n) for n in _hosts(text)]
-    except ValueError as e:
-        raise SystemExit(f"{name}: {e}") from None
-
-
 def from_env() -> Settings:
     env = os.environ.get
     return Settings(
@@ -70,9 +70,13 @@ def from_env() -> Settings:
         admin_listen_host=env("ADMIN_LISTEN_HOST") or env("LISTEN_HOST", "127.0.0.1"),
         allowed_hosts=_hosts(env("ALLOWED_HOSTS", "127.0.0.1,localhost")),
         admin_hosts=["127.0.0.1", "localhost", *_hosts(env("ADMIN_HOSTS", ""))],
-        admin_allow=networks("ADMIN_ALLOW", env("ADMIN_ALLOW", "")),
-        admin_deny=networks("ADMIN_DENY", env("ADMIN_DENY", "")),
         trusted_proxies=env("TRUSTED_PROXIES", "").strip(),
         public_url=env("PUBLIC_URL", "").rstrip("/"),
+        admin_url=(env("ADMIN_URL") or env("PUBLIC_URL", "")).rstrip("/"),
+        oidc_issuer=env("OIDC_ISSUER", "").strip(),
+        oidc_client_id=env("OIDC_CLIENT_ID", "").strip(),
+        oidc_client_secret=env("OIDC_CLIENT_SECRET", "").strip(),
+        oidc_admin_group=env("OIDC_ADMIN_GROUP", "").strip(),
+        oidc_name=env("OIDC_NAME", "").strip() or "single sign-on",
         mtls=env("MTLS", "off").strip().lower() or "off",
     )

@@ -9,7 +9,7 @@ mobile carriers use CGNAT. First goal: one phone. Final goal: easy for a family 
 Phone ──wss──> NPMPlus ──> phone port ┐
                                       ├ Device Tools Server
 Hermes ──MCP, internal network only──> MCP port ┘
-Admin ──https, internal network only──> admin port
+Admin ──https, single sign-on──> NPMPlus ──> admin port
 ```
 
 ## Decisions
@@ -27,14 +27,16 @@ Admin ──https, internal network only──> admin port
   check whether Hermes' shared memory can bring up someone else's code; if so, use a Hermes profile per
   person or have Hermes attach the phone's identity itself.
 - **Three ports.** NPMPlus publishes only the phone port to the internet. MCP and the admin page stay on
-  the internal network. The admin page can share the phones' hostname as `/admin`, limited by address.
+  the internal network. The admin page shares the phones' hostname as `/admin`, with single sign-on.
 - **Pairing needs approval:** a one-time code, shown as a QR code. Phones and Hermes have separate,
   revocable credentials.
 - **Calls have an ID and an expiry, and nothing is queued for an offline phone.** If the connection
   drops after a call was delivered, report "outcome unknown" and never retry automatically.
 - **Audit log and rate limits**, without message contents.
-- **One admin password.** The admin page and the command line do the same jobs, on the same database.
-  Separate admin accounts or single sign-on can come later if an organization needs them.
+- **Single sign-on for admins.** Members of one group manage every phone; a shared password is only for
+  emergencies on the server. The page doesn't limit visitors by address: NPMPlus believes an address a
+  visitor claims. Each person's permanent ID is recorded, so phones can get owners later.
+- **Later: a user portal.** People manage their own phones, and admins can delegate.
 - **Stack:** Python, the official MCP SDK, SQLite, Docker Compose.
 
 ## Encryption

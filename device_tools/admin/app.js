@@ -41,7 +41,7 @@ async function api(method, path, body) {
     throw Object.assign(new Error("Can't reach the server. Please try again."), { offline: true });
   }
   const data = await response.json().catch(() => ({ error: "The server had a problem. Please try again." }));
-  if (response.status === 401) showSignIn(true);
+  if (response.status === 401) showSignIn();
   if (!response.ok) throw new Error(data.error);
   return data;
 }
@@ -79,17 +79,34 @@ function device(p) {
 
 // Signing in
 
-function showSignIn(passwordSet) {
+const PROBLEMS = {
+  not_admin: "You're signed in, but your account isn't allowed to manage phones. Ask an admin to add you to the group.",
+  expired: "That sign-in took too long or was started in another window. Please try again.",
+  refused: "The sign-in was refused. Please try again.",
+  unreachable: "Can't reach the sign-in service right now. Please try again later.",
+  setup: "Single sign-on isn't set up correctly. The server's log says what's wrong.",
+};
+
+async function showSignIn() {
   clearTimeout(timer);
   for (const d of document.querySelectorAll("dialog[open]")) d.close();
   $("app").hidden = true;
   $("sign-in").hidden = false;
-  $("sign-in-form").hidden = !passwordSet;
-  $("no-password").hidden = passwordSet;
-  $("password").focus();
+  let session;
+  try { session = await api("GET", "session"); } catch (e) { $("problem").textContent = e.message; return; }
+  if (session.signed_in) return showApp(session.name);
+  const { sso, password } = session;
+  $("sso").hidden = !sso?.ready;
+  if (sso) $("sso").textContent = `Sign in with ${sso.name}`;
+  $("sso-setup").hidden = !sso || sso.ready;
+  $("sign-in-form").hidden = password !== "set";
+  $("no-password").hidden = password !== "unset" || !!sso;
+  (sso?.ready ? $("sso") : $("password")).focus();
 }
 
-function showApp() {
+function showApp(name) {
+  $("problem").textContent = "";
+  $("who").textContent = name || "";
   $("sign-in").hidden = true;
   $("app").hidden = false;
   route();
@@ -106,7 +123,7 @@ $("sign-in-form").onsubmit = e => {
 };
 
 $("sign-out").onclick = async () => {
-  try { await api("DELETE", "session"); showSignIn(true); } catch { $("offline").hidden = false; }
+  try { await api("DELETE", "session"); showSignIn(); } catch { $("offline").hidden = false; }
 };
 
 // Phones
@@ -294,12 +311,9 @@ function route() {
 }
 window.onhashchange = () => { if (!$("app").hidden) route(); };
 
-(async () => {
-  try {
-    const session = await api("GET", "session");
-    if (session.signed_in) showApp(); else showSignIn(session.password_set);
-  } catch (e) {
-    showSignIn(true);
-    $("sign-in").querySelector(".error").textContent = e.message;
-  }
-})();
+const problem = new URLSearchParams(location.search).get("problem");
+if (problem) {
+  $("problem").textContent = PROBLEMS[problem] || PROBLEMS.refused;
+  history.replaceState(null, "", location.pathname);
+}
+showSignIn();

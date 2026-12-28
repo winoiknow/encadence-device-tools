@@ -13,6 +13,9 @@
 
 <main id="sign-in" class="narrow" hidden>
   <h1>Device Tools</h1>
+  <p id="problem" class="error" role="alert"></p>
+  <a id="sso" class="button primary" href="sso/login" hidden></a>
+  <p id="sso-setup" hidden>Single sign-on isn't set up on the server yet.</p>
   <form id="sign-in-form">
     <input type="text" name="username" value="admin" autocomplete="username" hidden>
     <label for="password">Admin password</label>
@@ -33,6 +36,7 @@
       <a href="#phones">Phones</a>
       <a href="#activity">Activity</a>
     </nav>
+    <span id="who" class="hint"></span>
     <button id="sign-out" class="quiet">Sign out</button>
   </header>
   <p id="offline" class="notice" role="status" hidden>Can't reach the server. Trying again…</p>

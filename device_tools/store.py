@@ -28,6 +28,10 @@ CREATE TABLE IF NOT EXISTS session_codes (
 CREATE TABLE IF NOT EXISTS audit (
   at REAL NOT NULL, call_id TEXT NOT NULL, device_id TEXT, tool TEXT NOT NULL, outcome TEXT NOT NULL, ms INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS people (  -- who has signed in with single sign-on
+  issuer TEXT NOT NULL, subject TEXT NOT NULL, name TEXT NOT NULL, email TEXT, last_sign_in REAL NOT NULL,
+  PRIMARY KEY (issuer, subject)
+);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS audit_at ON audit(at);
 """
@@ -167,7 +171,11 @@ class Store:
             "WHERE (?1 IS NULL OR a.device_id=?1) AND (?2 IS NULL OR a.at<?2) ORDER BY a.at DESC LIMIT ?3",
             (device_id, before, limit))]
 
-    # Admin password
+    # Admins
+
+    def signed_in(self, person):
+        self._db.execute("INSERT OR REPLACE INTO people VALUES (?,?,?,?,?)",
+                         (person.issuer, person.subject, person.name, person.email, self.clock()))
 
     def set_admin_password(self, password: str):
         salt = secrets.token_bytes(16)

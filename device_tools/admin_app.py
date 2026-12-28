@@ -1,16 +1,18 @@
 """The admin page and its API: add, change and remove phones, and see recent calls.
 
-For the internal network only. Beyond this machine it insists on HTTPS, so the password is never sent
-in the clear. It lives under /admin, so it can share a hostname with the phones; ADMIN_ALLOW and
-ADMIN_DENY then keep internet visitors out. Changes need a custom header, which other websites can't make a browser send.
+It lives under /admin, so it can share a hostname with the phones. Beyond this machine it insists on
+HTTPS. Changes need a custom header, which other websites can't make a browser send.
+
+People sign in with single sign-on, or with one shared password. With single sign-on set up, the password
+works only on localhost, as a way in when the provider is down.
 """
 
 import asyncio
-import ipaddress
 import json
 import logging
 import secrets
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 from starlette.applications import Starlette
@@ -20,15 +22,18 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, PlainTextResponse, RedirectResponse, Response
 from starlette.routing import Mount, Route
 
-from .config import TOOLS, Settings
+from .config import TOOLS
 from .hub import Hub
 from .limits import RateLimiter
 from .pairing import pairing_link
+from .sso import SignInFailed, SingleSignOn
 
 log = logging.getLogger("device-tools.admin")
 
 BASE = "/admin"
 COOKIE = "device_tools_admin"
+SSO_COOKIE = "__Host-device-tools-sso"
+SSO_WITHIN = 10 * 60
 SIGNED_IN_FOR = 12 * 3600
 SIGN_INS_PER_MINUTE = 5
 MAX_BODY = 4096
@@ -53,21 +58,23 @@ class Refused(Exception):
         self.status, self.message = status, message
 
 
+@dataclass(frozen=True)
+class Session:
+    expires: float
+    name: str | None = None           # with single sign-on
+    password_hash: str | None = None  # with the password: changing it ends the session
+
+
+def _local(request: Request) -> bool:
+    """Opened as localhost, not through a proxy: on the server itself, or over an SSH tunnel to it."""
+    return request.url.hostname in LOCAL and "x-forwarded-for" not in request.headers
+
+
 class _Guard:
-    """Adds the security headers; refuses other networks, and plain HTTP from other machines."""
+    """Adds the security headers and refuses plain HTTP from other machines."""
 
-    def __init__(self, app, settings: Settings):
-        self.app, self.settings = app, settings
-
-    def welcome(self, address: str | None) -> bool:
-        try:
-            ip = ipaddress.ip_address(address or "")
-        except ValueError:
-            return False
-        s = self.settings
-        if any(ip in n for n in s.admin_deny):
-            return False
-        return ip.is_loopback or not s.admin_allow or any(ip in n for n in s.admin_allow)
+    def __init__(self, app):
+        self.app = app
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
@@ -80,11 +87,8 @@ class _Guard:
             await send(message)
 
         request = Request(scope)
-        app, address = self.app, request.client.host if request.client else None
-        if not self.welcome(address):
-            log.info("refused %s: not an allowed network", address)
-            app = PlainTextResponse("Not Found", 404)  # say nothing about what's here
-        elif request.url.scheme != "https" and request.url.hostname not in LOCAL:
+        app = self.app
+        if request.url.scheme != "https" and request.url.hostname not in LOCAL:
             app = PlainTextResponse("The admin page needs HTTPS. Open it through your reverse proxy, "
                                     "or as http://localhost on the server itself.", 403)
         await app(scope, receive, send_with_headers)
@@ -121,19 +125,34 @@ def _tools(value) -> list[str]:
 def build_admin_app(hub: Hub) -> Starlette:
     settings, store = hub.settings, hub.store
     limiter = RateLimiter()
-    sessions: dict[str, tuple[float, str]] = {}  # cookie -> (expiry, password hash it was made with)
+    sessions: dict[str, Session] = {}
+    sso = SingleSignOn(settings, f"{settings.admin_url}{BASE}/sso/callback") if settings.oidc_issuer else None
     pages = {path: (Path(__file__).with_name("admin") / name).read_bytes() for path, (name, _) in FILES.items()}
 
-    def signed_in(request: Request) -> bool:
-        expires, made_with = sessions.get(request.cookies.get(COOKIE, ""), (0, None))
-        return time.monotonic() < expires and made_with == store.admin_password_hash()  # changed: signed out
+    def session_of(request: Request) -> Session | None:
+        session = sessions.get(request.cookies.get(COOKIE, ""))
+        if session is None or time.monotonic() >= session.expires:
+            return None
+        if session.password_hash and session.password_hash != store.admin_password_hash():
+            return None
+        return session
+
+    def open_session(request: Request, response: Response, **who):
+        now = time.monotonic()
+        for old in [k for k, s in sessions.items() if s.expires <= now]:
+            del sessions[old]
+        token = secrets.token_urlsafe(32)
+        sessions[token] = Session(now + SIGNED_IN_FOR, **who)
+        response.set_cookie(COOKIE, token, max_age=SIGNED_IN_FOR, httponly=True, samesite="strict", path=BASE,
+                            secure=request.url.scheme == "https")
+        return response
 
     def api(handler, public=False):
         async def run(request: Request):
             try:
                 if request.method != "GET" and request.headers.get("x-device-tools") != "admin":
                     raise Refused(403, "Use the admin page for this.")
-                if not public and not signed_in(request):
+                if not public and session_of(request) is None:
                     raise Refused(401, "Please sign in.")
                 return await handler(request)
             except Refused as e:
@@ -153,9 +172,16 @@ def build_admin_app(hub: Hub) -> Starlette:
     # Signing in
 
     async def session(request: Request):
-        return JSONResponse({"signed_in": signed_in(request), "password_set": store.admin_password_hash() is not None})
+        current = session_of(request)
+        return JSONResponse({
+            "signed_in": current is not None, "name": current and current.name,
+            "sso": sso and {"name": settings.oidc_name, "ready": sso.ready},
+            "password": "off" if sso and not _local(request) else "set" if store.admin_password_hash() else "unset",
+        })
 
     async def sign_in(request: Request):
+        if sso and not _local(request):
+            raise Refused(403, "Use single sign-on.")
         address = request.client.host if request.client else "?"
         if not limiter.allow(address, SIGN_INS_PER_MINUTE):
             raise Refused(429, "Too many attempts. Wait a minute, then try again.")
@@ -166,16 +192,37 @@ def build_admin_app(hub: Hub) -> Starlette:
         if not isinstance(password, str) or not await asyncio.to_thread(store.password_matches, password, stored):
             log.warning("sign-in refused for %s: wrong password", address)
             raise Refused(403, "That password isn't right.")
-        now = time.monotonic()
-        for old in [k for k, (expires, _) in sessions.items() if expires <= now]:
-            del sessions[old]
-        token = secrets.token_urlsafe(32)
-        sessions[token] = (now + SIGNED_IN_FOR, stored)
-        log.info("signed in from %s", address)
-        response = JSONResponse({"ok": True})
-        response.set_cookie(COOKIE, token, max_age=SIGNED_IN_FOR, httponly=True, samesite="strict", path=BASE,
-                            secure=request.url.scheme == "https")
+        log.info("signed in with the password from %s", address)
+        return open_session(request, JSONResponse({"ok": True}), password_hash=stored)
+
+    def back(problem: str = ""):
+        response = RedirectResponse(f"{BASE}/" + (f"?problem={problem}" if problem else ""), 303)
+        response.delete_cookie(SSO_COOKIE, secure=True, httponly=True)
         return response
+
+    async def sso_start(_: Request):
+        if not (sso and sso.ready):
+            return back("setup")
+        try:
+            address, keep = await sso.start()
+        except SignInFailed as e:
+            log.warning("single sign-on couldn't start: %s", e)
+            return back(e.reason)
+        response = RedirectResponse(address, 303)
+        response.set_cookie(SSO_COOKIE, keep, max_age=SSO_WITHIN, httponly=True, samesite="lax", secure=True)
+        return response
+
+    async def sso_callback(request: Request):
+        if not (sso and sso.ready):
+            return back("setup")
+        try:
+            person = await sso.finish(request.query_params, request.cookies.get(SSO_COOKIE, ""))
+        except SignInFailed as e:
+            log.warning("single sign-on refused: %s", e)
+            return back(e.reason)
+        store.signed_in(person)
+        log.info("%s signed in with single sign-on", person.name)
+        return open_session(request, back(), name=person.name)
 
     async def sign_out(request: Request):
         sessions.pop(request.cookies.get(COOKIE, ""), None)
@@ -241,13 +288,15 @@ def build_admin_app(hub: Hub) -> Starlette:
             for r in rows[:PAGE_SIZE]]})
 
     return Starlette(
-        middleware=[Middleware(_Guard, settings=settings), Middleware(TrustedHostMiddleware, allowed_hosts=settings.admin_hosts, www_redirect=False)],
+        middleware=[Middleware(_Guard), Middleware(TrustedHostMiddleware, allowed_hosts=settings.admin_hosts, www_redirect=False)],
         routes=[
             Route("/", to_page),
             Route(BASE, to_page),
             Route("/health", health),
             Mount(BASE, routes=[
                 *(Route(path, page) for path in FILES),
+                Route("/sso/login", sso_start),
+                Route("/sso/callback", sso_callback),
                 Route("/api/session", api(session, public=True)),
                 Route("/api/session", api(sign_in, public=True), methods=["POST"]),
                 Route("/api/session", api(sign_out, public=True), methods=["DELETE"]),

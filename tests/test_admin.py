@@ -3,7 +3,7 @@ import asyncio
 import httpx
 import pytest
 
-from device_tools.config import TOOLS, networks
+from device_tools.config import TOOLS
 from device_tools.fake_phone import FakePhone
 
 pytestmark = pytest.mark.anyio
@@ -31,7 +31,7 @@ async def test_nothing_is_readable_or_changeable_without_signing_in(rig):
     async with rig() as r, browser(r) as http:
         r.paired()
         phone = r.hub.store.devices()[0]
-        assert (await http.get("/api/session")).json() == {"signed_in": False, "password_set": False}
+        assert (await http.get("/api/session")).json() == {"signed_in": False, "name": None, "sso": None, "password": "unset"}
         assert (await http.post("/api/session", json={"password": ""})).status_code == 409  # no password yet
         for method, path in [("GET", "state"), ("GET", "activity"), ("POST", "pairings"), ("DELETE", "pairings/x"),
                              ("PUT", f"phones/{phone.id}"), ("DELETE", f"phones/{phone.id}")]:
@@ -171,24 +171,6 @@ async def test_activity_pages_and_filters(rig):
         assert not rest["more"] and [c["ms"] for c in rest["calls"]] == list(range(19, -1, -1))
         only_b = (await http.get("/api/activity", params={"phone": b.id})).json()["calls"]
         assert len(only_b) == 10 and {c["phone"] for c in only_b} == {"B"}
-
-
-async def test_only_allowed_networks_see_anything(rig):
-    nets = lambda *n: networks("ADMIN_ALLOW", ",".join(n))
-    async with rig(admin_allow=nets("192.168.1.0/24"), admin_deny=nets("192.168.1.1"), trusted_proxies="127.0.0.1",
-                   admin_hosts=["tools.test"]) as r, browser(r) as http:
-        r.hub.store.set_admin_password(PASSWORD)
-
-        async def visit(*addresses, path="/"):
-            forwarded = {"Host": "tools.test", "X-Forwarded-Proto": "https", "X-Forwarded-For": ", ".join(addresses)}
-            return (await http.get(path, headers=forwarded)).status_code
-
-        assert await visit("192.168.1.50") == 200
-        for path in ("/", "/app.js", "/api/session"):
-            assert await visit("192.168.1.1", path=path) == 404      # the internet, as the outer proxy shows it
-        assert await visit("203.0.113.9") == 404
-        assert await visit("192.168.1.50", "192.168.1.1") == 404     # a visitor can't claim another address
-        assert await visit("nonsense") == 404
 
 
 async def test_addresses_without_the_page_name_lead_to_it(rig):

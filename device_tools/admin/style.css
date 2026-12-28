@@ -31,6 +31,8 @@ button:disabled { opacity: .6; cursor: default; }
 input:not([type=checkbox]) { width: 100%; padding: .4rem .75rem; background: var(--bg); }
 select { padding: .4rem .6rem; max-width: 14rem; }
 .primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+.button { display: block; padding: .6rem 1rem; border-radius: .5rem; text-align: center; text-decoration: none; }
+#sso:not([hidden]) ~ form { margin-top: 2rem; } #sign-in form button { margin-top: 1rem; }
 .quiet { border-color: transparent; background: none; color: var(--soft); }
 .danger { color: var(--bad); }
 .danger.filled { background: var(--bad); border-color: var(--bad); color: var(--card); font-weight: 600; }
