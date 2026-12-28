@@ -31,6 +31,7 @@ Hermes ──MCP, internal network only──> MCP/admin port ┘
 - **Calls have an ID and an expiry, and nothing is queued for an offline phone.** If the connection
   drops after a call was delivered, report "outcome unknown" and never retry automatically.
 - **Audit log and rate limits**, without message contents.
+- **Admin by command line first.** The admin page comes with the family-ready phase.
 - **Stack:** Python, the official MCP SDK, SQLite, Docker Compose.
 
 ## Encryption
@@ -62,9 +63,9 @@ phone having one. The badge covers the phone to NPMPlus, not the internal networ
 | Phase | Work | Done when |
 |---|---|---|
 | **0. Prove it** (done) | Dummy MCP server with a fake `show_map` | Hermes calls it by voice, copies the session code reliably and speaks the result |
-| **1. Server** | MCP, phone WebSocket, pairing, session codes, per-phone tool permissions, mTLS setting, audit log, fake phone for tests | All 7 tools work against the fake phone |
-| **2. Android** | `DeviceChannel`, QR pairing, session codes, badge, reconnect on network change, connection check each conversation; webhook kept as a fallback setting | All 7 tools work on the LAN |
-| **3. Drop the VPN** | Publish the phone port through NPMPlus; test cellular, roaming, idle overnight, server restart | A few days of normal use with WireGuard off |
+| **1. Server** (done) | MCP, phone WebSocket, pairing, session codes, per-phone tool permissions, mTLS setting, audit log, fake phone for tests | All 7 tools work against the fake phone |
+| **2. Android** (done) | `DeviceChannel`, QR pairing, session codes, badge, reconnect on network change, connection check each conversation; webhook kept as a fallback setting | All 7 tools work on the LAN |
+| **3. Drop the VPN** (works; a few days of use to go) | Publish the phone port through NPMPlus; test cellular, roaming, idle overnight, server restart | A few days of normal use with WireGuard off |
 | **4. Clean up** | Remove the webhook server, the token in the prompt and the old Hermes instructions | Nothing listens on the phone |
 | **5. Family ready** | Admin page, per-phone realtime credentials, setup guide, second phone | Calls never cross between two phones; removing one doesn't affect the other |
 | **6. mTLS for tools** | Keystore key, CSR during pairing, renewal, revocation, re-pairing after expiry | Phones without a valid certificate are refused |
@@ -83,9 +84,35 @@ By voice, through the realtime server: 3 conversations, 4 map requests, all with
 call each, including one cancellation. Every conversation started as a new Hermes session with no
 history, so older codes don't normally carry over. **Phase 0 is done.**
 
+## Phase 1 trial with Skylar (2026-12-27)
+
+Skylar used the real server with a simulated phone, through Hermes' API: 12 situations, twice each, then
+the contact lookup four more times after fixing the simulated phone's answer.
+
+- All seven tools were chosen correctly, with the right arguments, and each call or text was sent once.
+- Cancelled, offline, blocked and "outcome unknown" results were all reported honestly, with no retries.
+- Replies took 2 to 16 seconds with 3 at once. Part of that is overhead: Hermes looked up each tool's
+  description before using it, and usually loaded the old phone skill too, though it never used the webhook.
+- Hermes can mask phone numbers in text ("+1555…0100"), so the server refuses incomplete numbers.
+
+## Phase 2 progress (2026-12-27)
+
+- The server runs on the Hermes machine as the user service `device-tools`, behind NPMPlus. Through the
+  proxy: pairing, tool calls, 75 s idle, HTTPS redirect and phone removal work, and the Hermes port
+  isn't reachable.
+- The app side is written, on branch `device-tools-channel`. Its connection code was run from a PC
+  against the real server, including a switch of connection between two calls.
+- Skylar uses the phone tools; the webhook instructions apply only when a conversation gives a webhook
+  address. With simulated phones, 33 of 35 repeat requests passed after a fix for numbers sent as names.
+- On a real Pixel 8 Pro over 5G with the VPN on: pairing, then map, text and call by voice, all worked.
+- Working without the VPN over 5G, and changing between Wi-Fi, 5G and the VPN, both worked.
+- Skylar sometimes said there was no session code when there was one, whatever the instructions said. The
+  `phone-session` Hermes plugin now fills the code in: 120 of 120 simulated requests, with four phones at
+  once, and by voice. The code is optional in the tools; calls without a valid one are still refused.
+- After a night asleep, map and directions worked first try over 5G (2026-12-28).
+
 ## Open questions
 
-1. Can Hermes attach its conversation ID to MCP calls (perhaps with a plugin)? The realtime server
-   already gives each conversation its own ID (`s2s_...`), so that could replace the copied code.
-2. How often does Hermes claim success without calling the tool? It happened once in testing, after a
+1. How often does Hermes claim success without calling the tool? It happened once in testing, after a
    made-up history that showed a success with no tool call. It didn't happen by voice.
+2. Can Hermes keep the phone tools loaded, rather than looking each one up first? That would save time.

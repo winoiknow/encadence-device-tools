@@ -3,10 +3,23 @@ services:
     build: .
     restart: unless-stopped
     ports:
-      - "${BIND_ADDR:-127.0.0.1}:8770:8770"
+      # Hermes only. Never publish this one.
+      - "${MCP_BIND:-127.0.0.1}:8770:8770"
+      # Phones, through NPMPlus.
+      - "${PHONE_BIND:-127.0.0.1}:8771:8771"
     environment:
       DEVICE_TOOLS_KEY: ${DEVICE_TOOLS_KEY:?set DEVICE_TOOLS_KEY in .env}
       ALLOWED_HOSTS: ${ALLOWED_HOSTS:-127.0.0.1,localhost}
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+      MTLS: ${MTLS:-off}
+      TZ: ${TZ:-UTC}
+    volumes:
+      - data:/data
     read_only: true
+    tmpfs: /tmp
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+
+volumes:
+  data:

@@ -1,3 +1,4 @@
 *
-!server.py
+!device_tools/
 !requirements.txt
+**/__pycache__/

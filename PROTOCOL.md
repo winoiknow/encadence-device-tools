@@ -1,0 +1,57 @@
+# Phone protocol
+
+What the phone app must do to work with this server. Everything here is on the phone port, which is
+published over HTTPS. `device_tools/fake_phone.py` is a small working example.
+
+## Pairing
+
+The admin makes a one-time code, shown as a QR code containing
+`voiceassistant://pair?server=<https address, URL-encoded>&code=<code>`. Scan it inside the app rather
+than handling the link system-wide, since any app can claim a link scheme.
+
+`POST /pair` with `{"code": "ABCD-EFGH-JKMN"}` (case, spaces and dashes don't matter):
+
+| Status | Meaning |
+|---|---|
+| 200 | `{"device_id", "name", "token"}`. Store the token securely; it can't be fetched again. |
+| 403 | Wrong, used or expired code |
+| 429 | Too many attempts; wait a minute |
+
+## Connection
+
+Open `wss://<server>/device` with `Authorization: Bearer <token>` and keep it open. Send pings about
+every 20 seconds so NAT doesn't close it; the server does the same. Reconnect whenever it drops or the
+network changes, waiting longer after each failure.
+
+- **401** when connecting, or close code **4401**: the phone was removed. Stop and ask the user to pair again.
+- **4000**: a newer connection from this phone replaced this one. Don't reconnect.
+- **1008**: the server didn't understand a message. Messages over 64 KB close with **1009**.
+
+Messages are JSON text. Ignore types you don't know.
+
+| Direction | Message | Notes |
+|---|---|---|
+| Phone | `{"type":"hello","app_version","tools":[...]}` | First, within 10 seconds. The tools this app supports. |
+| Server | `{"type":"ready","device_id","name","clock_ms","tools":[...],"security":{"mtls","client_verified"}}` | The tools allowed on this phone. Show the green badge only if `client_verified` is true. |
+| Phone | `{"type":"conversation.start","code"}` | At the start of each conversation, and again after reconnecting during one |
+| Server | `{"type":"conversation.ready","code"}` or `{"type":"conversation.refused","code","error"}` | If refused, make a new code |
+| Phone | `{"type":"conversation.end","code"}` | Calls are still accepted for a minute afterwards |
+| Server | `{"type":"tool.call","id","tool","args","clock_ms","start_within_ms"}` | See below |
+| Phone | `{"type":"tool.result","id","result":{"ok":true,...}}` | What `ToolRouter.handle` returns; `ok` is required |
+
+## Session codes
+
+The phone makes a new random code for each conversation, using a secure random generator: two lowercase
+words of 3 to 10 letters and four digits, like `amber-fox-4821`. Put it in the opening context as
+`Phone session code for this conversation: amber-fox-4821`.
+
+## Handling a tool call
+
+1. If its `id` was already handled, don't run it again; send the same result again.
+2. If more than `start_within_ms` has passed since it was sent, don't run it; answer
+   `{"ok": false, "error": ...}`. A bad network can deliver a call long after the server gave up on it.
+   To measure that, compare how far `clock_ms` moved since `ready` with how far the phone's own clock
+   (one that keeps running during sleep) moved. The value is meaningless across connections.
+3. Run it, including the countdown the user can cancel, and answer within 45 seconds.
+4. After reconnecting, send the results of the last 45 seconds again; duplicates are ignored. The
+   server waits 8 seconds for the phone to return; after that it tells Hermes the outcome is unknown. It never sends a call twice.
