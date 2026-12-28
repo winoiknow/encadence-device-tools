@@ -119,7 +119,9 @@ the contact lookup four more times after fixing the simulated phone's answer.
 ## Phase 5 progress (2026-12-28)
 
 - The admin page is written: pairing by QR code, per-phone permissions, rename, remove, activity, and the model each phone reports. Tested
-  in Chrome at desktop and phone size, with simulated phones. Not yet used on the live server.
+  in Chrome at desktop and phone size, with simulated phones.
+- It is live at `/admin` with single sign-on through Authentik, and signing in works. A real phone reports its
+  model. Not tested yet: pairing a real phone from the page, and running it in Docker.
 
 ## Open questions
 
