@@ -128,7 +128,7 @@ the contact lookup four more times after fixing the simulated phone's answer.
   model. Not tested yet: pairing a real phone from the page, and running it in Docker.
 
 - The user portal is written: approval, phone owners, and admins made by admins. Tested in Chrome with
-  stand-in accounts and simulated phones; not yet live or tried with a real non-admin account.
+  stand-in accounts and simulated phones. It is live, and approving a real Authentik user works.
 
 ## Open questions
 
