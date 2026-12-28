@@ -20,6 +20,7 @@ docker compose up -d --build
 |---|---|---|
 | 8770 | Hermes (MCP) | **Never.** Internal network only; it uses plain HTTP. |
 | 8771 | Phones | Yes, through NPMPlus with HTTPS and WebSockets on |
+| 8772 | Admin page | Only with single sign-on, through NPMPlus with HTTPS |
 
 Phones, session codes and the audit log are in the `data` volume.
 
@@ -43,7 +44,32 @@ Then add the [phone-session](https://github.com/winoiknow/hermes-phone-session) 
 fills in each conversation's session code. Without it the model has to copy the code itself, and sometimes
 says the phone isn't connected when it is.
 
-## Manage phones
+## Admin page
+
+Add phones with a QR code, choose what the assistant may do on each, rename or remove them, and see
+recent calls. On the server itself it's at `http://localhost:8772`. To open it from elsewhere, set
+`ADMIN_BIND`, `ADMIN_HOSTS` and `TRUSTED_PROXIES` in `.env`, and in NPMPlus add a custom location `/admin`
+to the phones' hostname, going to port 8772. It refuses plain HTTP from other machines.
+
+**Single sign-on** (needed if that hostname is on the internet). In your provider, such as Authentik,
+create an OAuth2/OpenID application with the redirect address `<PUBLIC_URL>/admin/sso/callback` and a
+signing key, then fill in the `OIDC_` settings in `.env` and restart. Only members of `OIDC_ADMIN_GROUP`
+get in; the provider must send a `groups` claim, as Authentik does. Taking someone out of the group stops
+their next sign-in. To end a session they already have, restart the server.
+
+**A shared password.** Set one of at least 12 characters:
+
+```sh
+docker compose exec device-tools python -m device_tools set-admin-password
+```
+
+Without single sign-on, everyone uses it, so keep the page off the internet. With single sign-on, it works
+only on localhost, for when the provider is down. From another computer, use an SSH tunnel:
+`ssh -L 8772:<admin address>:8772 <server>`, then `http://localhost:8772`.
+
+A sign-in lasts 12 hours, or until the server restarts.
+
+## Manage phones from the command line
 
 These work while the server runs. Put `docker compose exec device-tools python -m device_tools` before each:
 
@@ -54,6 +80,7 @@ These work while the server runs. Put `docker compose exec device-tools python -
 | `phones` | Lists phones: ID, name, online or last seen, tools |
 | `allow <id> navigate,show_map` | Changes a phone's tools at once; also `all` or `none` |
 | `revoke <id>` | Removes a phone and disconnects it |
+| `set-admin-password` | Sets or changes the admin page's password |
 | `audit` | Shows recent calls: phone, tool, outcome and time taken |
 
 The audit log and server log never hold contacts, numbers, messages or places. Audit records are kept

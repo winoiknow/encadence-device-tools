@@ -180,17 +180,20 @@ class Hub:
         next_prune = 0.0
         while True:
             try:
-                for conn in list(self.connections.values()):
-                    if self.store.device(conn.device_id) is None:
-                        await self._close(conn, 4401, "revoked")
-                    else:
-                        self.store.seen(conn.device_id)
+                await self.drop_revoked()
+                for device_id in list(self.connections):
+                    self.store.seen(device_id)
                 if time.monotonic() >= next_prune:
                     self.store.prune(self.settings.audit_lifetime)
                     next_prune = time.monotonic() + 3600
             except Exception:
                 log.exception("upkeep failed; will retry")
             await asyncio.sleep(self.settings.sweep_every)
+
+    async def drop_revoked(self):
+        for conn in list(self.connections.values()):
+            if self.store.device(conn.device_id) is None:
+                await self._close(conn, 4401, "revoked")
 
     @staticmethod
     async def _close(conn: Connection, code: int, reason: str):

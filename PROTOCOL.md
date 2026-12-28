@@ -31,7 +31,7 @@ Messages are JSON text. Ignore types you don't know.
 
 | Direction | Message | Notes |
 |---|---|---|
-| Phone | `{"type":"hello","app_version","tools":[...]}` | First, within 10 seconds. The tools this app supports. |
+| Phone | `{"type":"hello","app_version","model","tools":[...]}` | First, within 10 seconds. The tools this app supports. `model` is shown to the admin, for example "Google Pixel 8 Pro"; older apps leave it out. |
 | Server | `{"type":"ready","device_id","name","clock_ms","tools":[...],"security":{"mtls","client_verified"}}` | The tools allowed on this phone. Show the green badge only if `client_verified` is true. |
 | Phone | `{"type":"conversation.start","code"}` | At the start of each conversation, and again after reconnecting during one |
 | Server | `{"type":"conversation.ready","code"}` or `{"type":"conversation.refused","code","error"}` | If refused, make a new code |

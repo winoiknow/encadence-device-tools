@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Device Tools</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+
+<main id="sign-in" class="narrow" hidden>
+  <h1>Device Tools</h1>
+  <p id="problem" class="error" role="alert"></p>
+  <a id="sso" class="button primary" href="sso/login" hidden></a>
+  <p id="sso-setup" hidden>Single sign-on isn't set up on the server yet.</p>
+  <form id="sign-in-form">
+    <input type="text" name="username" value="admin" autocomplete="username" hidden>
+    <label for="password">Admin password</label>
+    <input id="password" type="password" autocomplete="current-password" required>
+    <p class="error" role="alert"></p>
+    <button class="primary">Sign in</button>
+  </form>
+  <div id="no-password" hidden>
+    <p>No admin password has been set yet. Set one on the server, then reload this page:</p>
+    <pre>python -m device_tools set-admin-password</pre>
+  </div>
+</main>
+
+<div id="app" hidden>
+  <header>
+    <h1>Device Tools</h1>
+    <nav>
+      <a href="#phones">Phones</a>
+      <a href="#activity">Activity</a>
+    </nav>
+    <span id="who" class="hint"></span>
+    <button id="sign-out" class="quiet">Sign out</button>
+  </header>
+  <p id="offline" class="notice" role="status" hidden>Can't reach the server. Trying again…</p>
+
+  <main id="phones">
+    <div class="bar">
+      <h2>Phones</h2>
+      <button id="add" class="primary">Add phone</button>
+    </div>
+    <div id="phone-list"></div>
+    <section id="waiting" hidden>
+      <h3>Waiting to be paired</h3>
+      <div id="pairing-list"></div>
+    </section>
+  </main>
+
+  <main id="activity" hidden>
+    <div class="bar">
+      <h2>Activity</h2>
+      <select id="activity-phone" aria-label="Show"><option value="">All phones</option></select>
+    </div>
+    <p class="hint">What the assistant asked the phones to do in the last 90 days. Contacts, numbers, messages and places are never recorded.</p>
+    <ul id="calls"></ul>
+    <button id="more" hidden>Show earlier</button>
+  </main>
+</div>
+
+<dialog id="edit" aria-labelledby="edit-title">
+  <form>
+    <h2 id="edit-title"></h2>
+    <p id="edit-device" class="hint"></p>
+    <label for="name">Name</label>
+    <input id="name" maxlength="40" required autocomplete="off" placeholder="Mom's Pixel" aria-describedby="name-hint">
+    <p id="name-hint" class="hint">Whose phone it is, so you can tell them apart. The page also shows the model the phone reports.</p>
+    <fieldset>
+      <legend>What the assistant may do on it</legend>
+      <div id="tool-list"></div>
+    </fieldset>
+    <p class="error" role="alert"></p>
+    <div class="actions">
+      <button type="button" id="remove" class="danger">Remove phone</button>
+      <span></span>
+      <button type="button" class="close">Cancel</button>
+      <button id="save" class="primary"></button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="confirm" aria-labelledby="confirm-title">
+  <h2 id="confirm-title"></h2>
+  <p>It's disconnected right away. To use it again, you'd have to pair it again.</p>
+  <p class="error" role="alert"></p>
+  <div class="actions">
+    <span></span>
+    <button type="button" class="close">Keep it</button>
+    <button type="button" id="confirm-remove" class="danger filled">Remove phone</button>
+  </div>
+</dialog>
+
+<dialog id="pair" aria-labelledby="pair-title">
+  <h2 id="pair-title"></h2>
+  <div id="pair-waiting">
+    <p>On the phone, open Voice Assistant, then <b>Settings → Device tools → Tools server → Scan QR code</b>.</p>
+    <img id="qr" alt="Pairing QR code">
+    <p id="no-qr" class="hint" hidden>There's no QR code because <code>PUBLIC_URL</code> isn't set on the server.</p>
+    <p>Can't scan it? Type these in instead:</p>
+    <dl>
+      <div id="server-row"><dt>Server</dt><dd id="pair-server"></dd></div>
+      <div><dt>Code</dt><dd id="pair-code"></dd></div>
+    </dl>
+    <p id="pair-left" class="hint"></p>
+  </div>
+  <p id="pair-result" role="status"></p>
+  <div id="pair-check" hidden>
+    <p>Is that the right phone? Its name also shows on the phone, under <b>Settings → Device tools</b>.</p>
+    <button type="button" id="wrong-phone" class="danger">Wrong phone: remove it</button>
+  </div>
+  <p class="error" role="alert"></p>
+  <div class="actions">
+    <span></span>
+    <button type="button" id="pair-cancel">Cancel this code</button>
+    <button type="button" class="close primary">Done</button>
+  </div>
+</dialog>
+
+</body>
+</html>

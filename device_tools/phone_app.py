@@ -43,6 +43,12 @@ async def receive(ws: WebSocket) -> dict:
     return data
 
 
+def label(value) -> str | None:
+    """Something the phone says about itself, made safe to show."""
+    text = " ".join(value.split())[:60] if isinstance(value, str) else ""
+    return text if text and text.isprintable() else None
+
+
 def build_phone_app(hub: Hub) -> Starlette:
     settings, store = hub.settings, hub.store
     limiter = RateLimiter()
@@ -96,6 +102,7 @@ def build_phone_app(hub: Hub) -> Starlette:
             await ws.send_json({"type": "ready", "device_id": device.id, "name": device.name, "clock_ms": clock_ms(),
                                 "tools": [t for t in device.tools if t in conn.tools],
                                 "security": {"mtls": settings.mtls, "client_verified": False}})
+            store.describe(device.id, label(hello.get("model")), label(hello.get("app_version")))
             await hub.connect(conn)
             log.info("%s (%s) connected", device.name, device.id)
             while True:

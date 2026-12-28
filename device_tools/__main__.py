@@ -2,12 +2,15 @@
 
 import argparse
 import asyncio
+import getpass
 import logging
 import time
-from urllib.parse import quote
 
 from .config import TOOLS, Settings, db_path, from_env
+from .pairing import pairing_link
 from .store import Store
+
+MIN_PASSWORD = 12
 
 
 def tool_list(text: str) -> list[str]:
@@ -41,6 +44,7 @@ def main():
     allow.add_argument("tools", type=tool_list, help="comma-separated, 'all' or 'none'")
     commands.add_parser("revoke", help="remove a phone").add_argument("id")
     commands.add_parser("audit", help="show recent calls").add_argument("-n", type=int, default=30)
+    commands.add_parser("set-admin-password", help="set or change the admin page's password")
     args = parser.parse_args()
 
     if args.command == "serve":
@@ -58,15 +62,27 @@ def main():
         case "phones":
             for d in store.devices():
                 tools = "all tools" if set(d.tools) == set(TOOLS) else ", ".join(d.tools) or "no tools"
-                print(f"{d.id}  {d.name}  ({ago(d.last_seen)})  {tools}")
+                print(f"{d.id}  {d.name}  [{d.model or 'model unknown'}]  ({ago(d.last_seen)})  {tools}")
         case "allow":
             print("Updated." if store.set_tools(args.id, args.tools) else "No such phone.")
         case "revoke":
             print("Revoked; it is disconnected within a few seconds." if store.revoke(args.id) else "No such phone.")
+        case "set-admin-password":
+            set_admin_password(store)
         case "audit":
             for a in reversed(store.recent_audit(args.n)):
                 when = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(a["at"]))
                 print(f"{when}  {a['name'] or '-'}  {a['tool']}  {a['outcome']}  {a['ms']} ms")
+
+
+def set_admin_password(store: Store):
+    password = getpass.getpass(f"New admin password (at least {MIN_PASSWORD} characters): ")
+    if len(password) < MIN_PASSWORD:
+        raise SystemExit("Too short; nothing was changed.")
+    if getpass.getpass("Again: ") != password:
+        raise SystemExit("They don't match; nothing was changed.")
+    store.set_admin_password(password)
+    print("Saved. Anyone signed in to the admin page must sign in again.")
 
 
 def add_phone(store: Store, name: str, tools: list[str]):
@@ -78,9 +94,8 @@ def add_phone(store: Store, name: str, tools: list[str]):
         print("Set PUBLIC_URL to also get a QR code.")
         return
     import segno
-    link = f"voiceassistant://pair?server={quote(url, safe='')}&code={code}"
     print(f"Server: {url}\n")
-    segno.make(link, error="m").terminal(compact=True)
+    segno.make(pairing_link(url, code), error="m").terminal(compact=True)
 
 
 if __name__ == "__main__":

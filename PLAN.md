@@ -8,7 +8,8 @@ mobile carriers use CGNAT. First goal: one phone. Final goal: easy for a family 
 ```
 Phone ──wss──> NPMPlus ──> phone port ┐
                                       ├ Device Tools Server
-Hermes ──MCP, internal network only──> MCP/admin port ┘
+Hermes ──MCP, internal network only──> MCP port ┘
+Admin ──https, single sign-on──> NPMPlus ──> admin port
 ```
 
 ## Decisions
@@ -25,13 +26,17 @@ Hermes ──MCP, internal network only──> MCP/admin port ┘
   Calls are only accepted while that phone has a conversation open. Before a second person is added,
   check whether Hermes' shared memory can bring up someone else's code; if so, use a Hermes profile per
   person or have Hermes attach the phone's identity itself.
-- **Two ports.** NPMPlus publishes only the phone port. MCP and admin stay on the internal network.
+- **Three ports.** NPMPlus publishes only the phone port to the internet. MCP and the admin page stay on
+  the internal network. The admin page shares the phones' hostname as `/admin`, with single sign-on.
 - **Pairing needs approval:** a one-time code, shown as a QR code. Phones and Hermes have separate,
   revocable credentials.
 - **Calls have an ID and an expiry, and nothing is queued for an offline phone.** If the connection
   drops after a call was delivered, report "outcome unknown" and never retry automatically.
 - **Audit log and rate limits**, without message contents.
-- **Admin by command line first.** The admin page comes with the family-ready phase.
+- **Single sign-on for admins.** Members of one group manage every phone; a shared password is only for
+  emergencies on the server. The page doesn't limit visitors by address: NPMPlus believes an address a
+  visitor claims. Each person's permanent ID is recorded, so phones can get owners later.
+- **Later: a user portal.** People manage their own phones, and admins can delegate.
 - **Stack:** Python, the official MCP SDK, SQLite, Docker Compose.
 
 ## Encryption
@@ -110,6 +115,13 @@ the contact lookup four more times after fixing the simulated phone's answer.
   `phone-session` Hermes plugin now fills the code in: 120 of 120 simulated requests, with four phones at
   once, and by voice. The code is optional in the tools; calls without a valid one are still refused.
 - After a night asleep, map and directions worked first try over 5G (2026-12-28).
+
+## Phase 5 progress (2026-12-28)
+
+- The admin page is written: pairing by QR code, per-phone permissions, rename, remove, activity, and the model each phone reports. Tested
+  in Chrome at desktop and phone size, with simulated phones.
+- It is live at `/admin` with single sign-on through Authentik, and signing in works. A real phone reports its
+  model. Not tested yet: pairing a real phone from the page, and running it in Docker.
 
 ## Open questions
 
