@@ -59,6 +59,8 @@ def build_mcp(hub: Hub) -> MCPServer:
     async def send_sms(session_code: Code, to: Text,
                        body: Annotated[str, Field(min_length=1, max_length=1600)]) -> Result:
         """Send a text message from the user's phone. 'to' is a contact's name as the user said it, or a number.
+        'body' must be what the user told you to say. If they haven't said, don't call this and don't make up a
+        message: ask them "What should it say?" and wait for the answer.
         The phone shows a short countdown so the user can cancel."""
         if MASKED.search(to):
             return BAD_NUMBER
