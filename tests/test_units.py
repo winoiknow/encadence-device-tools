@@ -1,3 +1,5 @@
+import sqlite3
+
 import pytest
 
 from device_tools.__main__ import tool_list
@@ -45,3 +47,17 @@ def test_tool_list():
     assert tool_list("none") == []
     with pytest.raises(Exception, match="bogus"):
         tool_list("bogus")
+
+
+def test_a_database_from_an_older_version_still_works(tmp_path):
+    path = str(tmp_path / "old.db")
+    db = sqlite3.connect(path)
+    db.execute("CREATE TABLE devices (id TEXT PRIMARY KEY, name TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, "
+               "tools TEXT NOT NULL, created REAL NOT NULL, last_seen REAL, revoked REAL, cert_fingerprint TEXT)")
+    db.execute("INSERT INTO devices VALUES ('a', 'Phone', 'h', '[]', 1, NULL, NULL, NULL)")
+    db.commit(), db.close()
+    s = Store(path)
+    assert s.device("a").model is None
+    s.describe("a", "Pixel", "1.0")
+    s.close()
+    assert Store(path).device("a").model == "Pixel"

@@ -1,5 +1,6 @@
 """Settings, read from the environment (see .env.example)."""
 
+import ipaddress
 import os
 from dataclasses import dataclass, field
 
@@ -13,9 +14,14 @@ class Settings:
     db_path: str = "/data/device-tools.db"
     listen_host: str = "127.0.0.1"        # MCP port
     phone_listen_host: str = "127.0.0.1"  # phone port
+    admin_listen_host: str = "127.0.0.1"  # admin page port
     mcp_port: int = 8770
     phone_port: int = 8771
+    admin_port: int = 8772
     allowed_hosts: list[str] = field(default_factory=lambda: ["127.0.0.1", "localhost"])
+    admin_hosts: list[str] = field(default_factory=lambda: ["127.0.0.1", "localhost"])
+    admin_allow: list = field(default_factory=list)  # networks the admin page may be opened from; empty: any
+    admin_deny: list = field(default_factory=list)   # exceptions to those
     trusted_proxies: str = ""
     public_url: str = ""
     mtls: str = "off"
@@ -43,6 +49,17 @@ def db_path() -> str:
     return os.environ.get("DB_PATH", Settings.db_path)
 
 
+def _hosts(text: str) -> list[str]:
+    return [h.strip() for h in text.split(",") if h.strip()]
+
+
+def networks(name: str, text: str) -> list:
+    try:
+        return [ipaddress.ip_network(n) for n in _hosts(text)]
+    except ValueError as e:
+        raise SystemExit(f"{name}: {e}") from None
+
+
 def from_env() -> Settings:
     env = os.environ.get
     return Settings(
@@ -50,7 +67,11 @@ def from_env() -> Settings:
         db_path=db_path(),
         listen_host=env("LISTEN_HOST", "127.0.0.1"),
         phone_listen_host=env("PHONE_LISTEN_HOST") or env("LISTEN_HOST", "127.0.0.1"),
-        allowed_hosts=[h.strip() for h in env("ALLOWED_HOSTS", "127.0.0.1,localhost").split(",") if h.strip()],
+        admin_listen_host=env("ADMIN_LISTEN_HOST") or env("LISTEN_HOST", "127.0.0.1"),
+        allowed_hosts=_hosts(env("ALLOWED_HOSTS", "127.0.0.1,localhost")),
+        admin_hosts=["127.0.0.1", "localhost", *_hosts(env("ADMIN_HOSTS", ""))],
+        admin_allow=networks("ADMIN_ALLOW", env("ADMIN_ALLOW", "")),
+        admin_deny=networks("ADMIN_DENY", env("ADMIN_DENY", "")),
         trusted_proxies=env("TRUSTED_PROXIES", "").strip(),
         public_url=env("PUBLIC_URL", "").rstrip("/"),
         mtls=env("MTLS", "off").strip().lower() or "off",

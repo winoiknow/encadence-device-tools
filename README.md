@@ -20,6 +20,7 @@ docker compose up -d --build
 |---|---|---|
 | 8770 | Hermes (MCP) | **Never.** Internal network only; it uses plain HTTP. |
 | 8771 | Phones | Yes, through NPMPlus with HTTPS and WebSockets on |
+| 8772 | Admin page | **No.** Internal network only, through NPMPlus with HTTPS |
 
 Phones, session codes and the audit log are in the `data` volume.
 
@@ -43,7 +44,29 @@ Then add the [phone-session](https://github.com/winoiknow/hermes-phone-session) 
 fills in each conversation's session code. Without it the model has to copy the code itself, and sometimes
 says the phone isn't connected when it is.
 
-## Manage phones
+## Admin page
+
+Add phones with a QR code, choose what the assistant may do on each, rename or remove them, and see
+recent calls. Set its password first, at least 12 characters:
+
+```sh
+docker compose exec device-tools python -m device_tools set-admin-password
+```
+
+On the server itself, open `http://localhost:8772`. To open it from other computers, set `ADMIN_BIND`,
+`ADMIN_HOSTS` and `TRUSTED_PROXIES` in `.env`, and in NPMPlus use either:
+
+- **the phones' hostname:** add a custom location `/admin` that goes to port 8772. That hostname is on the
+  internet, so also set `ADMIN_ALLOW` and `ADMIN_DENY`, then check from a mobile connection that `/admin`
+  says "Not Found"; or
+- **its own hostname** that exists only on your internal network.
+
+It refuses plain HTTP from anywhere else.
+
+There is one password for all admins. A sign-in lasts 12 hours, and changing the password or restarting
+the server ends it.
+
+## Manage phones from the command line
 
 These work while the server runs. Put `docker compose exec device-tools python -m device_tools` before each:
 
@@ -54,6 +77,7 @@ These work while the server runs. Put `docker compose exec device-tools python -
 | `phones` | Lists phones: ID, name, online or last seen, tools |
 | `allow <id> navigate,show_map` | Changes a phone's tools at once; also `all` or `none` |
 | `revoke <id>` | Removes a phone and disconnects it |
+| `set-admin-password` | Sets or changes the admin page's password |
 | `audit` | Shows recent calls: phone, tool, outcome and time taken |
 
 The audit log and server log never hold contacts, numbers, messages or places. Audit records are kept

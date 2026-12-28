@@ -7,9 +7,14 @@ services:
       - "${MCP_BIND:-127.0.0.1}:8770:8770"
       # Phones, through NPMPlus.
       - "${PHONE_BIND:-127.0.0.1}:8771:8771"
+      # Admin page. Internal network only.
+      - "${ADMIN_BIND:-127.0.0.1}:8772:8772"
     environment:
       DEVICE_TOOLS_KEY: ${DEVICE_TOOLS_KEY:?set DEVICE_TOOLS_KEY in .env}
       ALLOWED_HOSTS: ${ALLOWED_HOSTS:-127.0.0.1,localhost}
+      ADMIN_HOSTS: ${ADMIN_HOSTS:-}
+      ADMIN_ALLOW: ${ADMIN_ALLOW:-}
+      ADMIN_DENY: ${ADMIN_DENY:-}
       PUBLIC_URL: ${PUBLIC_URL:-}
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
       MTLS: ${MTLS:-off}

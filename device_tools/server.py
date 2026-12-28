@@ -1,4 +1,4 @@
-"""Runs both ports in one process."""
+"""Runs all three ports in one process."""
 
 import asyncio
 import contextlib
@@ -7,6 +7,7 @@ import signal
 
 import uvicorn
 
+from .admin_app import build_admin_app
 from .config import Settings
 from .hub import Hub
 from .mcp_app import build_mcp_app
@@ -19,7 +20,7 @@ MAX_PHONE_MESSAGE = 64 * 1024
 
 
 class _Server(uvicorn.Server):
-    """Signals are handled once for both servers, in run()."""
+    """Signals are handled once for all servers, in run()."""
 
     @contextlib.contextmanager
     def capture_signals(self):
@@ -28,16 +29,19 @@ class _Server(uvicorn.Server):
 
 @contextlib.asynccontextmanager
 async def running(settings: Settings):
-    """Start everything; yields (hub, mcp port, phone port). Port 0 picks a free one, for tests."""
+    """Start everything; yields (hub, mcp port, phone port, admin port). Port 0 picks a free one, for tests."""
     store = Store(settings.db_path)
     hub = Hub(settings, store)
     common = dict(access_log=False, log_config=None, timeout_graceful_shutdown=5)
+    proxied = dict(proxy_headers=bool(settings.trusted_proxies), forwarded_allow_ips=settings.trusted_proxies or None)
     servers = [
         _Server(uvicorn.Config(build_mcp_app(hub), host=settings.listen_host, port=settings.mcp_port, **common)),
         _Server(uvicorn.Config(
             build_phone_app(hub), host=settings.phone_listen_host, port=settings.phone_port, ws="websockets-sansio", ws_max_size=MAX_PHONE_MESSAGE,
             ws_ping_interval=20, ws_ping_timeout=20,
-            proxy_headers=bool(settings.trusted_proxies), forwarded_allow_ips=settings.trusted_proxies or None, **common)),
+            **proxied, **common)),
+        _Server(uvicorn.Config(build_admin_app(hub), host=settings.admin_listen_host, port=settings.admin_port,
+                               **proxied, **common)),
     ]
     sweep = asyncio.create_task(hub.sweep_forever())
     tasks = [asyncio.create_task(s.serve()) for s in servers]
@@ -62,7 +66,7 @@ async def run(settings: Settings):
     stop, loop = asyncio.Event(), asyncio.get_running_loop()
     for s in (signal.SIGINT, signal.SIGTERM):
         signal.signal(s, lambda *_: loop.call_soon_threadsafe(stop.set))
-    async with running(settings) as (_, mcp_port, phone_port):
-        log.info("ready: MCP on %s:%d, phones on %s:%d", settings.listen_host, mcp_port,
-                 settings.phone_listen_host, phone_port)
+    async with running(settings) as (_, mcp_port, phone_port, admin_port):
+        log.info("ready: MCP on %s:%d, phones on %s:%d, admin page on %s:%d", settings.listen_host, mcp_port,
+                 settings.phone_listen_host, phone_port, settings.admin_listen_host, admin_port)
         await stop.wait()
