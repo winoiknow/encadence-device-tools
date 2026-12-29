@@ -25,8 +25,8 @@ get one: it has none, or its own has less than 30 days left. Then, or after a `c
 1. Make a new P-256 key in the phone's secure hardware. It must work while the phone is locked.
 2. `POST /certificate` with the bearer token and `{"csr": "<PEM>"}`, a PKCS #10 request with an **empty name and no
    extensions**; the server decides the name. When renewing, present the current certificate on this request.
-3. Store the answer with the key, then reconnect using it. Delete the old key only once `ready` says
-   `client_verified` is true. Until the new certificate is used, the old one keeps working.
+3. Store the answer with the key, then reconnect using it; `ready` then says `client_verified` is true. The old
+   certificate keeps working until the new one is used, so nothing is lost if the answer never arrives.
 
 | Status | Meaning |
 |---|---|
