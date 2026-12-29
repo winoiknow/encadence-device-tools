@@ -69,7 +69,8 @@ def build_phone_app(hub: Hub) -> Starlette:
     settings, store, certificates = hub.settings, hub.store, hub.certificates
     limiter = RateLimiter()
 
-    async def health(_: Request):
+    async def health(request: Request):
+        certificates.arrived(request.headers)
         return JSONResponse({"ok": True})
 
     async def pair(request: Request):

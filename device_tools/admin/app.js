@@ -31,11 +31,11 @@ function el(tag, className, text) {
   return e;
 }
 
-async function api(method, path, body) {
+async function api(method, path, body, timeout = 15000) {
   let response;
   try {
     response = await fetch("api/" + path, {
-      method, headers: { "X-Device-Tools": "admin" }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(15000),
+      method, headers: { "X-Device-Tools": "admin" }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(timeout),
     });
   } catch {
     throw Object.assign(new Error("Can't reach the server. Please try again."), { offline: true });
@@ -81,8 +81,22 @@ function device(p) {
 function certificate({ certificate: c }) {
   if (!c) return null;
   if (c.days_left === null) return "No certificate yet";
+  if (c.revoked) return "Certificate revoked at the CA";
   if (c.days_left < 0) return "Certificate expired";
   return `${c.in_use ? "Verified by its certificate" : "Has a certificate"} · ${c.days_left === 1 ? "1 day" : `${c.days_left} days`} left`;
+}
+
+/** What the CA lists this phone's certificate under. The serial number is known once the phone has used it. */
+function certificateFacts({ certificate: c }) {
+  return !Number.isInteger(c?.days_left) ? [] : [["CN", c.name], ["Serial", c.serial || "Known after its first use"]];
+}
+
+function facts(list, pairs) {
+  list.replaceChildren(...pairs.map(([name, value]) => {
+    const pair = el("div");
+    pair.append(el("dt", "", name), el("dd", "", value));
+    return pair;
+  }));
 }
 
 // Signing in
@@ -110,7 +124,7 @@ async function showSignIn() {
   for (const d of document.querySelectorAll("dialog[open]")) d.close();
   state = null;
   calls = [];
-  drawn = drawnPeople = "";
+  drawn = drawnPeople = drawnCa = "";
   let session;
   try { session = await api("GET", "session"); } catch (e) {
     if (!$("not-yet").hidden) { timer = setTimeout(showSignIn, POLL_MS); return; }  // keep waiting
@@ -156,7 +170,7 @@ function showApp({ name, role }) {
 let admin = false;
 function showRole(role) {
   admin = role === "admin";
-  $("people-link").hidden = $("owner-row").hidden = !admin;
+  $("people-link").hidden = $("ca-link").hidden = $("owner-row").hidden = !admin;
   $("phones-title").textContent = admin ? "Phones" : "Your phones";
 }
 
@@ -186,6 +200,7 @@ async function refresh() {
     }
     drawPhones();
     drawPeople();
+    drawCa();
     checkPairing();
   } catch (e) {
     if ($("app").hidden) return;  // signed out
@@ -213,7 +228,7 @@ function details(...lines) {
 
 let drawn = "";
 function drawPhones() {
-  const rows = state.phones.map(p => ({ ...p, seen: p.online ? "Online" : ago(p.seen_s_ago), may: allowed(p.tools), cert: certificate(p), device: device(p), by: managedBy(p.owner) }));
+  const rows = state.phones.map(p => ({ ...p, seen: p.online ? "Online" : ago(p.seen_s_ago), may: allowed(p.tools), cert: certificate(p), cn: admin && certificateFacts(p).map(f => f.join(" ")).join(" · "), device: device(p), by: managedBy(p.owner) }));
   const waiting = state.pairings.map(p => ({ id: p.id, name: p.name, by: managedBy(p.owner), left: `Code works for ${minutes(p.expires_in_s)} more` }));
   // Redraw only on a change, so buttons keep the keyboard focus.
   const now = JSON.stringify([rows.map(({ seen_s_ago, ...r }) => r), waiting]);
@@ -222,7 +237,7 @@ function drawPhones() {
   const focused = document.activeElement?.dataset?.key;
 
   $("phone-list").replaceChildren(...(rows.length ? rows.map(p => row(p.name, [
-    el("p", "status" + (p.online ? " online" : ""), p.seen), ...details(p.device, p.by, p.may, p.cert),
+    el("p", "status" + (p.online ? " online" : ""), p.seen), ...details(p.device, p.by, p.may, p.cert, p.cn),
   ], ["Edit", `Edit ${p.name}`, "edit" + p.id, () => openEdit(state.phones.find(x => x.id === p.id))]))
     : [el("p", "empty", "No phones yet. Choose “Add phone” to pair the first one.")]));
   $("waiting").hidden = !waiting.length;
@@ -271,6 +286,7 @@ function openEdit(phone) {
   $("remove").hidden = !phone;
   $("cert-row").hidden = !Number.isInteger(phone?.certificate?.days_left);
   $("cert").textContent = phone ? certificate(phone) : "";
+  facts($("cert-facts"), phone ? certificateFacts(phone) : []);
   $("edit").querySelector(".error").textContent = "";
   $("tool-list").replaceChildren(...state.tools.map(t => {
     const label = el("label", "tool"), box = el("input");
@@ -299,6 +315,7 @@ $("edit").querySelector("form").onsubmit = e => {
 $("reset-cert").onclick = e => act(e.target, $("edit"), async () => {
   await api("DELETE", `phones/${editing.id}/certificate`);
   $("cert").textContent = "Reset. The phone gets a new one when it connects.";
+  facts($("cert-facts"), []);
   $("name").focus();
   refresh();
 });
@@ -307,6 +324,9 @@ $("remove").onclick = askToRemove;
 function askToRemove() {
   $("confirm-title").textContent = `Remove ${editing.name}?`;
   $("confirm").querySelector(".error").textContent = "";
+  const cert = editing.certificate?.revoked ? [] : certificateFacts(editing);
+  $("confirm-cert").hidden = !admin || !cert.length;
+  facts($("confirm-cert-facts"), cert);
   $("confirm").showModal();
 }
 $("wrong-phone").onclick = () => {
@@ -421,6 +441,56 @@ $("person").querySelector("form").onsubmit = e => {
   });
 };
 
+// Certificates
+
+const CA = {  // [text, class]
+  off: ["Turned off", ""], checking: ["Checking…", ""], working: ["Working", "good"],
+  limited: ["Working, with something to look at", "warn"], untested: ["Connected, but not fully tested yet", "warn"],
+  problem: ["Something isn't right", "bad"],
+};
+const MARKS = { ok: ["✓", "OK"], warn: ["!", "Note"], fail: ["✕", "Problem"] };
+let drawnCa = "";
+
+function tested(s) {
+  if (s === null) return "The full test hasn't been run with these settings.";
+  return "Full test: " + (s < 90 ? "just now" : ago(s).replace("Last seen ", ""));
+}
+
+function drawCa() {
+  const ca = state.ca;
+  if (!ca) return;
+  const [text, look] = CA[ca.status], on = ca.status !== "off";
+  const using = state.phones.filter(p => p.certificate?.in_use).length;
+  const note = on ? tested(ca.tested_s_ago) : "Phones prove themselves with their token only. The setup guide explains how to turn certificates on (MTLS).";
+  const rows = !on ? [] : [["CA", ca.issuer || "Not known yet"], ["Address", ca.url], ["Trusted through", ca.roots.join(", ")],
+    ["Provisioner", ca.provisioner], ["Phones", `${using} of ${state.phones.length} verified right now`],
+    ["Phones without one", ca.mtls === "required" ? "Can't connect" : "Can still connect"]];
+  const now = JSON.stringify([text, note, rows, ca.checks]);
+  if (now === drawnCa) return;
+  drawnCa = now;
+  $("ca-dot").className = "dot " + look;
+  $("ca-dot").setAttribute("aria-label", text);
+  $("ca-dot").title = text;
+  $("ca-status").className = "status " + look;
+  if ($("ca-status").textContent !== text) $("ca-status").textContent = text;
+  $("ca-note").textContent = note;
+  $("ca-test").hidden = $("ca-hint").hidden = !on;
+  facts($("ca-facts"), rows);
+  $("ca-checks").replaceChildren(...(ca.checks || []).map(c => {
+    const li = el("li"), what = el("div"), [mark, meaning] = MARKS[c.state], sign = el("span", "mark " + c.state, mark);
+    sign.setAttribute("role", "img");
+    sign.setAttribute("aria-label", meaning);
+    what.append(el("p", "title", c.name), el("p", "detail", c.detail));
+    li.append(sign, what);
+    return li;
+  }));
+}
+
+$("ca-test").onclick = e => act(e.target, $("certificates"), async () => {
+  e.target.textContent = "Testing…";
+  try { state.ca = await api("POST", "ca/test", undefined, 90000); drawCa(); } finally { e.target.textContent = "Run full test"; }
+});
+
 // Activity
 
 async function loadCalls(earlier) {
@@ -450,8 +520,8 @@ $("activity-phone").onchange = () => loadCalls(false);
 $("more").onclick = () => loadCalls(true);
 
 function route() {
-  const page = location.hash === "#activity" ? "activity" : location.hash === "#people" && admin ? "people" : "phones";
-  for (const p of ["phones", "activity", "people"]) $(p).hidden = p !== page;
+  const page = location.hash === "#activity" ? "activity" : ["#people", "#certificates"].includes(location.hash) && admin ? location.hash.slice(1) : "phones";
+  for (const p of ["phones", "activity", "people", "certificates"]) $(p).hidden = p !== page;
   for (const a of document.querySelectorAll("nav a")) {
     if (a.hash === "#" + page) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");

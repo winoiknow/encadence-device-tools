@@ -131,6 +131,7 @@ the assistant itself.
 | Android says a setting is restricted | Open Android's settings for the app, tap ⋮ at the top, choose **Allow restricted settings**, then try again. Only do this for an app you got from your admin |
 | The code doesn't work | It works once, for 10 minutes. Get a new one with **Add phone** |
 | It answers, but can't call or open maps | Under **Device tools**, check for **Connected to …**. Then check on the phones page that the action is allowed |
+| It says your phone's certificate wasn't accepted | Ask your admin to reset it. Tell them the **CN** shown there |
 | It says your phone was removed | Pair it again (step 4) |
 | No maps app opens | Install one, such as Organic Maps |
 

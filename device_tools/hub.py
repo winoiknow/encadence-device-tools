@@ -11,6 +11,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 
+from .ca_check import CaCheck
 from .certificates import Certificates
 from .config import Settings
 from .limits import RateLimiter
@@ -51,6 +52,7 @@ class Hub:
     def __init__(self, settings: Settings, store: Store):
         self.settings, self.store = settings, store
         self.certificates = Certificates(settings, store)
+        self.ca_check = CaCheck(self.certificates)
         self.connections: dict[str, Connection] = {}
         self._pending: dict[str, Pending] = {}
         self._open: dict[str, str] = {}            # device -> code of the conversation it has open
@@ -199,7 +201,8 @@ class Hub:
             device = self.store.device(conn.device_id)
             if device is None:
                 await self._close(conn, 4401, "revoked")
-            elif conn.verified and device.cert_fingerprint != conn.certificate:  # reset; it comes back for a new one
+            elif conn.verified and (device.cert_revoked or device.cert_fingerprint != conn.certificate):
+                # After a reset it comes back for a new one; if revoked, it's refused from now on.
                 await self._close(conn, 1012, "certificate changed")
 
     @staticmethod

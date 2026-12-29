@@ -5,12 +5,15 @@ Lets a [Hermes](https://hermes-agent.nousresearch.com/) agent use tools on phone
 Phones connect out to this server; Hermes reaches it through MCP.
 
 **Status: works with the Android app from v0.10.0, tested with one phone at home and over 5G.**
+[SETUP_GUIDE.md](SETUP_GUIDE.md) is for admins: building the image, connecting a CA and checking that it all works.
 [USER_GUIDE.md](USER_GUIDE.md) walks people through setting up their phone. [PLAN.md](PLAN.md) has the
 design and phases, and [PROTOCOL.md](PROTOCOL.md) what the app must do.
 
 Tools: `lookup_contact`, `place_call`, `send_sms`, `music_control`, `navigate`, `show_map`, `open_url`.
 
 ## Run it
+
+The [setup guide](SETUP_GUIDE.md) has every step. In short:
 
 ```sh
 cp .env.example .env     # then fill it in
@@ -118,25 +121,16 @@ Optional. With `MTLS=optional` or `required`, each phone gets its own 90-day cer
 without the phone. NPMPlus checks the certificate, and this server checks that it's the one issued to that phone. Nothing has
 to be installed on the phone, and phones never contact the CA.
 
-1. **Key.** `python -m device_tools new-ca-key ca-key.json` saves this server's key for the CA and prints a provisioner.
-2. **CA.** Copy `step-ca/phone.tpl` to `config/templates/certs/x509/` on the CA, add the provisioner to
-   `authority.provisioners` in its `ca.json`, and restart it. It can only issue phone certificates.
-3. **NPMPlus.** On the phones' host, ask for client certificates but keep them **optional**, or new phones can't pair. Trust
-   the CA's root **and** intermediate certificates (add them as an mTLS certificate). Then add the lines below to the main
-   location (`/`): the unlabeled gear next to the forwarding address opens its box. The box for the whole server doesn't work,
-   because nginx ignores these lines there.
+[SETUP_GUIDE.md](SETUP_GUIDE.md#4-connect-the-ca) shows how to set up step-ca, NPMPlus and this server, and how to prove that it works.
 
-   ```nginx
-   proxy_set_header X-Client-Proxy  <MTLS_PROXY_SECRET>;
-   proxy_set_header X-Client-Verify $ssl_client_verify;
-   proxy_set_header X-Client-Cert   $ssl_client_escaped_cert;
-   ```
-4. **This server.** Fill in `MTLS_PROXY_SECRET`, `CA_URL`, `CA_ROOTS` and `CA_KEY_FILE`, set `MTLS=optional` and restart. Move
-   to `required` once every phone shows "Verified by its certificate" on the admin page.
-
-A phone that was off for so long that its certificate expired can't connect. Choose **Edit → Reset certificate** on the admin page
-(or `reset-certificate <id>`), or pair it again. Removing a phone stops its certificate here at once, but doesn't revoke it at the
-CA: anything else that trusts the same CA must check whose certificate it is.
+- **Status.** Admins see which CA is in use on the **Certificates** page, and whether each part works. **Run full test** gets a real
+  certificate, shows it to NPMPlus as a phone would, and revokes it again.
+- **Finding a certificate.** The admin page and the app show its CN, which is the phone's ID, and its serial number.
+- **Revoking.** This server reads the CA's revocation list every minute, and disconnects a phone whose certificate is on it. The phone
+  stays out until an admin chooses **Edit → Reset certificate** (or `reset-certificate <id>`). The same helps a phone that was off
+  for so long that its certificate expired.
+- **Removing a phone** stops its certificate here at once, but doesn't revoke it at the CA. Anything else that trusts the same CA must
+  check whose certificate it is.
 
 ## Development
 

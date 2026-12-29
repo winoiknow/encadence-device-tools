@@ -59,6 +59,15 @@ def _public(key) -> bytes:
     return key.public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo)
 
 
+def serial(number: int) -> str:
+    """As step-ca's tools and dashboards usually show it."""
+    return format(number, "x")
+
+
+def common_name(name: x509.Name) -> str:
+    return next((a.value for a in name.get_attributes_for_oid(NameOID.COMMON_NAME)), "") or name.rfc4514_string()
+
+
 def fingerprint(cert: x509.Certificate) -> str:
     return hashlib.sha256(cert.public_bytes(Encoding.DER)).hexdigest()
 
@@ -84,6 +93,7 @@ class Certificates:
     def __init__(self, settings, store: Store):
         self.settings, self.store = settings, store
         self.on = settings.mtls != "off"
+        self.expected: dict[str, dict | None] = {}  # test requests on their way through the proxy, and how they arrived
         if not self.on:
             return
         try:
@@ -100,17 +110,27 @@ class Certificates:
 
     # Checking
 
-    def presented(self, headers) -> str | None:
-        """The fingerprint of the certificate the proxy checked on this connection, if any."""
-        if not (self.on and hmac.compare_digest(headers.get("x-client-proxy", "").encode(), self.settings.proxy_secret.encode())):
+    def from_proxy(self, headers) -> bool:
+        return self.on and hmac.compare_digest(headers.get("x-client-proxy", "").encode(), self.settings.proxy_secret.encode())
+
+    def presented(self, headers) -> x509.Certificate | None:
+        """The certificate the proxy checked on this connection, if any."""
+        if not self.from_proxy(headers):
             return None
         if headers.get("x-client-verify") != "SUCCESS":
             return None
         try:
-            return fingerprint(x509.load_pem_x509_certificate(unquote(headers.get("x-client-cert", "")).encode()))
+            return x509.load_pem_x509_certificate(unquote(headers.get("x-client-cert", "")).encode())
         except ValueError:
             log.warning("the proxy sent a certificate that can't be read")
             return None
+
+    def arrived(self, headers):
+        """Notes how a test request looked after the proxy. Anyone else's request is ignored."""
+        nonce = headers.get("x-device-tools-check", "")
+        if nonce in self.expected:
+            cert = self.presented(headers)
+            self.expected[nonce] = {"proxy": self.from_proxy(headers), "fingerprint": cert and fingerprint(cert)}
 
     def check(self, device: Device, headers) -> bool:
         """True if the phone proved itself with its certificate, False if it doesn't have one yet.
@@ -120,30 +140,41 @@ class Certificates:
         if not self.on:
             return False
         shown = self.presented(headers)
-        if shown and self.store.use_certificate(device.id, shown):
+        if shown and self.store.use_certificate(device.id, fingerprint(shown), serial(shown.serial_number)):
             return True
         if device.cert_fingerprint:
-            raise Refused("certificate_mismatch")
+            raise Refused("certificate_revoked" if device.cert_revoked else "certificate_mismatch")
         return False
 
     def wanted(self, device: Device, verified: bool) -> bool:
         """Whether the phone should ask for a certificate now: it has none, or its own runs out soon."""
         return self.on and (not verified or device.cert_expires - self.store.clock() < self.settings.renew_before)
 
-    # Issuing
+    # The CA
+
+    @property
+    def key_id(self) -> str:
+        return self._key["kid"]
+
+    def is_own_key(self, public: dict) -> bool:
+        return all(public.get(k) == self._key.get(k) for k in ("kid", "crv", "x", "y"))
+
+    def ca(self) -> httpx.AsyncClient:
+        return httpx.AsyncClient(base_url=self.settings.ca_url, verify=self._tls, timeout=15)
+
+    def _token(self, audience: str, subject: str, **more) -> str:
+        now = int(time.time())
+        return jwt.encode({"iss": self.settings.ca_provisioner, "aud": audience, "sub": subject, "jti": secrets.token_hex(16),
+                           "iat": now, "nbf": now - CLOCK_SKEW, "exp": now + TOKEN_LIFETIME, **more},
+                          self._signer.key, algorithm=self._signer.algorithm_name, headers={"kid": self.key_id})
 
     async def issue(self, device: Device, csr: x509.CertificateSigningRequest) -> Issued:
         """Has step-ca sign this one request, under the phone's ID."""
-        settings, now = self.settings, int(time.time())
-        sign = f"{settings.ca_url}/1.0/sign"
+        sign = f"{self.settings.ca_url}/1.0/sign"
         digest = hashlib.sha256(csr.public_bytes(Encoding.DER)).digest()
-        token = jwt.encode({
-            "iss": settings.ca_provisioner, "aud": sign, "sub": device.id, "jti": secrets.token_hex(16),
-            "iat": now, "nbf": now - CLOCK_SKEW, "exp": now + TOKEN_LIFETIME,
-            "cnf": {"x5rt#S256": base64.urlsafe_b64encode(digest).rstrip(b"=").decode()},
-        }, self._signer.key, algorithm=self._signer.algorithm_name, headers={"kid": self._key["kid"]})
+        token = self._token(sign, device.id, cnf={"x5rt#S256": base64.urlsafe_b64encode(digest).rstrip(b"=").decode()})
         try:
-            async with httpx.AsyncClient(verify=self._tls, timeout=15) as http:
+            async with self.ca() as http:
                 r = await http.post(sign, json={"csr": csr.public_bytes(Encoding.PEM).decode(), "ott": token})
         except httpx.HTTPError as e:
             raise CaProblem(f"can't reach the CA: {type(e).__name__} {e}") from None
@@ -161,6 +192,18 @@ class Certificates:
             raise CaProblem("the CA's certificate isn't the one asked for; check the provisioner's template")
         return Issued("".join(c.public_bytes(Encoding.PEM).decode() for c in chain), fingerprint(cert),
                       cert.not_valid_after_utc.timestamp())
+
+    async def revoke(self, cert: x509.Certificate):
+        """Only used for test certificates."""
+        address, number = f"{self.settings.ca_url}/1.0/revoke", str(cert.serial_number)
+        try:
+            async with self.ca() as http:
+                r = await http.post(address, json={"serial": number, "ott": self._token(address, number), "passive": True,
+                                                   "reasonCode": 5, "reason": "test certificate"})
+        except httpx.HTTPError as e:
+            raise CaProblem(f"can't reach the CA: {type(e).__name__}") from None
+        if r.status_code != 200:
+            raise CaProblem(f"the CA answered {r.status_code}")
 
 
 def new_ca_key(provisioner: str) -> tuple[dict, dict]:

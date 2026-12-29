@@ -6,7 +6,7 @@ import stat
 import subprocess
 import sys
 from dataclasses import replace
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 import httpx
 import pytest
@@ -28,6 +28,11 @@ def shown(chain, secret=PROXY, verify="SUCCESS"):
     """The headers NPMPlus adds for a phone that presented this certificate."""
     leaf = chain[:chain.index("-----END CERTIFICATE-----") + 26]
     return {"X-Client-Proxy": secret, "X-Client-Verify": verify, "X-Client-Cert": quote(leaf)}
+
+
+def serial_of(headers):
+    """In hex, as dashboards show it."""
+    return format(x509.load_pem_x509_certificate(unquote(headers["X-Client-Cert"]).encode()).serial_number, "x")
 
 
 NOTHING_SHOWN = {"X-Client-Proxy": PROXY, "X-Client-Verify": "NONE"}
@@ -146,10 +151,12 @@ async def test_reset_from_the_admin_page(certs):
 
         async def phone_state():
             return (await r.http.get(f"{r.admin_url}/admin/api/state")).json()["phones"][0]["certificate"]
-        assert await phone_state() == {"in_use": False, "days_left": None}
+        blank = {"serial": None, "revoked": False, "in_use": False, "days_left": None}
+        assert await phone_state() == {"name": r.hub.store.devices()[0].id, **blank}
         mine = await r.get(token)
         async with r.phone(token, headers=mine) as phone:
-            assert await phone_state() == {"in_use": True, "days_left": 90}
+            assert await phone_state() == {"name": phone.ready["device_id"], "serial": serial_of(mine), "revoked": False,
+                                           "in_use": True, "days_left": 90}
             path = f"{r.admin_url}/admin/api/phones/{phone.ready['device_id']}/certificate"
             assert (await r.http.delete(path)).status_code == 403  # without the page's header
             assert (await r.http.delete(path, headers=head)).status_code == 200
@@ -211,8 +218,8 @@ def test_databases_from_before_certificates_still_open(tmp_path):
     db.execute("INSERT INTO devices VALUES ('a','Old','h','[]',1,NULL,NULL,NULL)")
     db.commit(), db.close()
     store = Store(path)
-    assert store.offer_certificate("a", "f", 9) and store.use_certificate("a", "f")
-    assert store.device("a").cert_expires == 9 and not store.use_certificate("a", "")
+    assert store.offer_certificate("a", "f", 9) and store.use_certificate("a", "f", "1f")
+    assert store.device("a").cert_expires == 9 and not store.use_certificate("a", "", "1f")
 
 
 def test_new_ca_key_command(tmp_path):

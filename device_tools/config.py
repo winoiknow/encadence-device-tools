@@ -51,6 +51,7 @@ class Settings:
     pairing_lifetime: float = 10 * 60
     audit_lifetime: float = 90 * 24 * 3600
     sweep_every: float = 5
+    check_ca_every: float = 60     # also how soon a certificate revoked at the CA stops working
     renew_before: float = 30 * 24 * 3600  # a phone gets a new certificate this long before the old one expires
 
     def __post_init__(self):

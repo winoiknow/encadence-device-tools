@@ -127,7 +127,7 @@ the contact lookup four more times after fixing the simulated phone's answer.
 - The admin page is written: pairing by QR code, per-phone permissions, rename, remove, activity, and the model each phone reports. Tested
   in Chrome at desktop and phone size, with simulated phones.
 - It is live at `/admin` with single sign-on through Authentik, and signing in works. A real phone reports its
-  model. Not tested yet: pairing a real phone from the page, and running it in Docker.
+  model. Not tested yet: pairing a real phone from the page.
 
 - The user portal is written: approval, phone owners, and admins made by admins. Tested in Chrome with
   stand-in accounts and simulated phones. It is live, and approving a real Authentik user works.
@@ -135,6 +135,13 @@ the contact lookup four more times after fixing the simulated phone's answer.
   guide, and a trial by someone new to it.
 - Next, outside this project: accounts and personal API keys on the realtime server, so each person can have
   their own Hermes profile and memory. Then update step 3 of the guide.
+
+## Phase 6 progress (2026-12-29)
+
+- Admins see which CA is in use and whether each part works, and each phone's CN and serial number. The app shows the same two.
+- Revoking a certificate at the CA now disconnects the phone. Before, nothing here read the revocation list.
+- SETUP_GUIDE.md was followed step by step in Docker, with step-ca 0.31.0, nginx in place of NPMPlus, and a simulated phone.
+- Not tried yet: a real renewal, and the guide with a CA that keeps its provisioners in its database.
 
 ## Open questions
 
