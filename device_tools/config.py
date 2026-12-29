@@ -21,7 +21,14 @@ class Settings:
     admin_hosts: list[str] = field(default_factory=lambda: ["127.0.0.1", "localhost"])
     trusted_proxies: str = ""
     public_url: str = ""
-    mtls: str = "off"
+
+    # Phone certificates.
+    mtls: str = "off"           # "optional" also lets in phones without one, "required" doesn't
+    proxy_secret: str = field(default="", repr=False)  # the reverse proxy proves itself with it
+    ca_url: str = ""            # step-ca
+    ca_roots: str = ""          # file with the root certificates to trust it by
+    ca_provisioner: str = "device-tools"
+    ca_key_file: str = ""       # the provisioner's private key
 
     local_admin: bool = True    # whether the built-in admin's password works
 
@@ -44,15 +51,22 @@ class Settings:
     pairing_lifetime: float = 10 * 60
     audit_lifetime: float = 90 * 24 * 3600
     sweep_every: float = 5
+    renew_before: float = 30 * 24 * 3600  # a phone gets a new certificate this long before the old one expires
 
     def __post_init__(self):
         if len(self.mcp_key) < 32:
             raise SystemExit("DEVICE_TOOLS_KEY must be at least 32 characters (try: openssl rand -hex 32)")
         if self.oidc_issuer and not self.oidc_issuer.startswith(("https://", "http://127.0.0.1:", "http://localhost:")):
             raise SystemExit("OIDC_ISSUER must start with https://")
+        if self.mtls not in ("off", "optional", "required"):
+            raise SystemExit("MTLS must be off, optional or required")
         if self.mtls != "off":
-            # Refuse rather than pretend: nothing checks phone certificates until Phase 6.
-            raise SystemExit(f"MTLS={self.mtls} isn't available yet; only 'off' is")
+            if len(self.proxy_secret) < 32:
+                raise SystemExit("MTLS needs MTLS_PROXY_SECRET, at least 32 characters (try: openssl rand -hex 32)")
+            if not self.ca_url.startswith(("https://", "http://127.0.0.1:")):
+                raise SystemExit("MTLS needs CA_URL, starting with https://")
+            if not (self.ca_roots and self.ca_key_file):
+                raise SystemExit("MTLS needs CA_ROOTS and CA_KEY_FILE")
 
 
 def db_path() -> str:
@@ -92,4 +106,9 @@ def from_env() -> Settings:
         oidc_user_group=env("OIDC_USER_GROUP", "").strip(),
         oidc_name=env("OIDC_NAME", "").strip() or "single sign-on",
         mtls=env("MTLS", "off").strip().lower() or "off",
+        proxy_secret=env("MTLS_PROXY_SECRET", "").strip(),
+        ca_url=env("CA_URL", "").strip().rstrip("/"),
+        ca_roots=env("CA_ROOTS", "").strip(),
+        ca_provisioner=env("CA_PROVISIONER", "").strip() or Settings.ca_provisioner,
+        ca_key_file=env("CA_KEY_FILE", "").strip(),
     )

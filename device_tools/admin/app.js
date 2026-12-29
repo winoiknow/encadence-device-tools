@@ -77,6 +77,14 @@ function device(p) {
   return [p.model || "Model not reported (older app)", p.app_version && `app ${p.app_version}`].filter(Boolean).join(" · ");
 }
 
+/** Null while the server doesn't use certificates. */
+function certificate({ certificate: c }) {
+  if (!c) return null;
+  if (c.days_left === null) return "No certificate yet";
+  if (c.days_left < 0) return "Certificate expired";
+  return `${c.in_use ? "Verified by its certificate" : "Has a certificate"} · ${c.days_left === 1 ? "1 day" : `${c.days_left} days`} left`;
+}
+
 // Signing in
 
 const PROBLEMS = {
@@ -205,7 +213,7 @@ function details(...lines) {
 
 let drawn = "";
 function drawPhones() {
-  const rows = state.phones.map(p => ({ ...p, seen: p.online ? "Online" : ago(p.seen_s_ago), may: allowed(p.tools), device: device(p), by: managedBy(p.owner) }));
+  const rows = state.phones.map(p => ({ ...p, seen: p.online ? "Online" : ago(p.seen_s_ago), may: allowed(p.tools), cert: certificate(p), device: device(p), by: managedBy(p.owner) }));
   const waiting = state.pairings.map(p => ({ id: p.id, name: p.name, by: managedBy(p.owner), left: `Code works for ${minutes(p.expires_in_s)} more` }));
   // Redraw only on a change, so buttons keep the keyboard focus.
   const now = JSON.stringify([rows.map(({ seen_s_ago, ...r }) => r), waiting]);
@@ -214,7 +222,7 @@ function drawPhones() {
   const focused = document.activeElement?.dataset?.key;
 
   $("phone-list").replaceChildren(...(rows.length ? rows.map(p => row(p.name, [
-    el("p", "status" + (p.online ? " online" : ""), p.seen), ...details(p.device, p.by, p.may),
+    el("p", "status" + (p.online ? " online" : ""), p.seen), ...details(p.device, p.by, p.may, p.cert),
   ], ["Edit", `Edit ${p.name}`, "edit" + p.id, () => openEdit(state.phones.find(x => x.id === p.id))]))
     : [el("p", "empty", "No phones yet. Choose “Add phone” to pair the first one.")]));
   $("waiting").hidden = !waiting.length;
@@ -261,6 +269,8 @@ function openEdit(phone) {
   }
   $("save").textContent = phone ? "Save" : "Get pairing code";
   $("remove").hidden = !phone;
+  $("cert-row").hidden = !Number.isInteger(phone?.certificate?.days_left);
+  $("cert").textContent = phone ? certificate(phone) : "";
   $("edit").querySelector(".error").textContent = "";
   $("tool-list").replaceChildren(...state.tools.map(t => {
     const label = el("label", "tool"), box = el("input");
@@ -285,6 +295,13 @@ $("edit").querySelector("form").onsubmit = e => {
     refresh();
   });
 };
+
+$("reset-cert").onclick = e => act(e.target, $("edit"), async () => {
+  await api("DELETE", `phones/${editing.id}/certificate`);
+  $("cert").textContent = "Reset. The phone gets a new one when it connects.";
+  $("name").focus();
+  refresh();
+});
 
 $("remove").onclick = askToRemove;
 function askToRemove() {

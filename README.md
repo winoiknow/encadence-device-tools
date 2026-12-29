@@ -109,7 +109,34 @@ for 90 days.
 - 30 calls a minute for each phone, of which 5 phone calls and 5 texts.
 - A call is refused if the phone is offline; nothing is saved for later.
 - If a phone drops out mid-call, Hermes is told the outcome is unknown and not to try again.
-- mTLS (checking phone certificates) isn't built yet. The server refuses to start if it's turned on.
+- Phone certificates (mTLS) are off unless you set them up. They need an app newer than v0.10.0.
+
+## Phone certificates
+
+Optional. With `MTLS=optional` or `required`, each phone gets its own 90-day certificate from a
+[step-ca](https://smallstep.com/docs/step-ca/) server and renews it by itself. After that, a stolen token is useless
+without the phone. NPMPlus checks the certificate, and this server checks that it's the one issued to that phone. Nothing has
+to be installed on the phone, and phones never contact the CA.
+
+1. **Key.** `python -m device_tools new-ca-key ca-key.json` saves this server's key for the CA and prints a provisioner.
+2. **CA.** Copy `step-ca/phone.tpl` to `config/templates/certs/x509/` on the CA, add the provisioner to
+   `authority.provisioners` in its `ca.json`, and restart it. It can only issue phone certificates.
+3. **NPMPlus.** On the phones' host, ask for client certificates but keep them **optional**, or new phones can't pair. Trust
+   the CA's root **and** intermediate certificates (add them as an mTLS certificate). Then add the lines below to the main
+   location (`/`): the unlabeled gear next to the forwarding address opens its box. The box for the whole server doesn't work,
+   because nginx ignores these lines there.
+
+   ```nginx
+   proxy_set_header X-Client-Proxy  <MTLS_PROXY_SECRET>;
+   proxy_set_header X-Client-Verify $ssl_client_verify;
+   proxy_set_header X-Client-Cert   $ssl_client_escaped_cert;
+   ```
+4. **This server.** Fill in `MTLS_PROXY_SECRET`, `CA_URL`, `CA_ROOTS` and `CA_KEY_FILE`, set `MTLS=optional` and restart. Move
+   to `required` once every phone shows "Verified by its certificate" on the admin page.
+
+A phone that was off for so long that its certificate expired can't connect. Choose **Edit → Reset certificate** on the admin page
+(or `reset-certificate <id>`), or pair it again. Removing a phone stops its certificate here at once, but doesn't revoke it at the
+CA: anything else that trusts the same CA must check whose certificate it is.
 
 ## Development
 

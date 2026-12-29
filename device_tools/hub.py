@@ -11,6 +11,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 
+from .certificates import Certificates
 from .config import Settings
 from .limits import RateLimiter
 from .store import Store
@@ -36,6 +37,8 @@ class Connection:
     send: object   # async (dict) -> None
     close: object  # async (code, reason) -> None
     tools: frozenset[str] = frozenset()
+    verified: bool = False  # with its certificate
+    certificate: str | None = None  # the fingerprint of the one it used
 
 
 @dataclass
@@ -47,6 +50,7 @@ class Pending:
 class Hub:
     def __init__(self, settings: Settings, store: Store):
         self.settings, self.store = settings, store
+        self.certificates = Certificates(settings, store)
         self.connections: dict[str, Connection] = {}
         self._pending: dict[str, Pending] = {}
         self._open: dict[str, str] = {}            # device -> code of the conversation it has open
@@ -176,7 +180,7 @@ class Hub:
     # Upkeep
 
     async def sweep_forever(self):
-        """Drop revoked phones (the admin commands run in another process) and tidy old records."""
+        """Drop revoked phones and reset certificates (the admin commands run in another process) and tidy old records."""
         next_prune = 0.0
         while True:
             try:
@@ -192,8 +196,11 @@ class Hub:
 
     async def drop_revoked(self):
         for conn in list(self.connections.values()):
-            if self.store.device(conn.device_id) is None:
+            device = self.store.device(conn.device_id)
+            if device is None:
                 await self._close(conn, 4401, "revoked")
+            elif conn.verified and device.cert_fingerprint != conn.certificate:  # reset; it comes back for a new one
+                await self._close(conn, 1012, "certificate changed")
 
     @staticmethod
     async def _close(conn: Connection, code: int, reason: str):

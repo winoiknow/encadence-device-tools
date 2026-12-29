@@ -24,6 +24,12 @@ services:
       PUBLIC_URL: ${PUBLIC_URL:-}
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
       MTLS: ${MTLS:-off}
+      MTLS_PROXY_SECRET: ${MTLS_PROXY_SECRET:-}
+      # In Docker, keep both files on the data volume, for example /data/ca-key.json.
+      CA_URL: ${CA_URL:-}
+      CA_ROOTS: ${CA_ROOTS:-}
+      CA_KEY_FILE: ${CA_KEY_FILE:-}
+      CA_PROVISIONER: ${CA_PROVISIONER:-}
       TZ: ${TZ:-UTC}
     volumes:
       - data:/data

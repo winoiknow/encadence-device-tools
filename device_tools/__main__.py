@@ -3,7 +3,9 @@
 import argparse
 import asyncio
 import getpass
+import json
 import logging
+import os
 import time
 
 from .config import TOOLS, Settings, db_path, from_env
@@ -43,6 +45,8 @@ def main():
     allow.add_argument("id")
     allow.add_argument("tools", type=tool_list, help="comma-separated, 'all' or 'none'")
     commands.add_parser("revoke", help="remove a phone").add_argument("id")
+    commands.add_parser("reset-certificate", help="let a phone get a new certificate, for example after it expired").add_argument("id")
+    commands.add_parser("new-ca-key", help="make the key for getting certificates from step-ca").add_argument("file")
     commands.add_parser("audit", help="show recent calls").add_argument("-n", type=int, default=30)
     commands.add_parser("set-admin-password", help="set or change the admin page's password")
     args = parser.parse_args()
@@ -54,6 +58,9 @@ def main():
             logging.getLogger(noisy).setLevel(logging.WARNING)
         asyncio.run(run(from_env()))
         return
+
+    if args.command == "new-ca-key":
+        return new_ca_key(args.file)
 
     store = Store(db_path())
     match args.command:
@@ -67,12 +74,27 @@ def main():
             print("Updated." if store.set_tools(args.id, args.tools) else "No such phone.")
         case "revoke":
             print("Revoked; it is disconnected within a few seconds." if store.revoke(args.id) else "No such phone.")
+        case "reset-certificate":
+            print("Done; it gets a new certificate when it connects." if store.reset_certificate(args.id) else "No such phone.")
         case "set-admin-password":
             set_admin_password(store)
         case "audit":
             for a in reversed(store.recent_audit(args.n)):
                 when = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(a["at"]))
                 print(f"{when}  {a['name'] or '-'}  {a['tool']}  {a['outcome']}  {a['ms']} ms")
+
+
+def new_ca_key(path: str):
+    from . import certificates
+    private, provisioner = certificates.new_ca_key(os.environ.get("CA_PROVISIONER", "").strip() or Settings.ca_provisioner)
+    try:
+        with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
+            json.dump(private, f)
+    except OSError as e:
+        raise SystemExit(f"Nothing was made: {e}") from None
+    print(f"Saved the private key in {path}. Keep it on this server.\n"
+          "Copy step-ca/phone.tpl to the CA's templates and add this to authority.provisioners in its ca.json:\n")
+    print(json.dumps(provisioner, indent=2))
 
 
 def set_admin_password(store: Store):
@@ -86,7 +108,6 @@ def set_admin_password(store: Store):
 
 
 def add_phone(store: Store, name: str, tools: list[str]):
-    import os
     url = os.environ.get("PUBLIC_URL", "").rstrip("/")
     code = store.create_pairing(name, tools, Settings.pairing_lifetime)
     print(f"Pairing code for {name}: {code}\nWorks once, for {Settings.pairing_lifetime // 60} minutes.")
