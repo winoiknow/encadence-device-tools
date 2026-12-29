@@ -112,7 +112,7 @@ for 90 days.
 - 30 calls a minute for each phone, of which 5 phone calls and 5 texts.
 - A call is refused if the phone is offline; nothing is saved for later.
 - If a phone drops out mid-call, Hermes is told the outcome is unknown and not to try again.
-- Phone certificates (mTLS) are off unless you set them up. They need an app newer than v0.10.0.
+- Phone certificates (mTLS) are off unless you set them up. They need app v0.11.0 or later.
 
 ## Phone certificates
 
