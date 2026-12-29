@@ -50,8 +50,11 @@ mTLS is optional and comes after the proof of concept, but the design allows for
 - Server setting `off`, `optional` or `required`; starts at `off`.
 - Once a phone has a certificate, that phone must always use it, or a stolen token could skip mTLS.
   An admin can reset it.
-- Server certificate: Let's Encrypt, as today. Phone certificates: a small private CA (`step-ca`) that
-  only the server trusts, so there is no root certificate to install on the phone.
+- Server certificate: Let's Encrypt, as today. Phone certificates: a small private CA (`step-ca`). Its root
+  certificates are needed only where phone certificates are checked, so phones don't have to install one.
+- A phone asks this server for its certificate after pairing, using its token. This server decides the name and has
+  the CA sign that one request. Phones paired before mTLS can get one the same way.
+- NPMPlus passes on what it checked, together with a shared secret, and this server compares the certificate with the phone's own.
 - Phone keys are made in the Android Keystore and never leave it.
 - NPMPlus treats phone certificates as optional, so new phones can pair; this server enforces them.
   How to configure that safely in NPMPlus is still to be confirmed on a test hostname.
@@ -77,7 +80,7 @@ phone having one. The badge covers the phone to NPMPlus, not the internal networ
 | **3. Drop the VPN** (works; a few days of use to go) | Publish the phone port through NPMPlus; test cellular, roaming, idle overnight, server restart | A few days of normal use with WireGuard off |
 | **4. Clean up** | Remove the webhook server, the token in the prompt and the old Hermes instructions | Nothing listens on the phone |
 | **5. Family ready** | Admin page, per-phone realtime credentials, setup guide, second phone | Calls never cross between two phones; removing one doesn't affect the other |
-| **6. mTLS for tools** | Keystore key, CSR during pairing, renewal, revocation, re-pairing after expiry | Phones without a valid certificate are refused |
+| **6. mTLS for tools** (server done; app and NPMPlus to do) | Keystore key, CSR during pairing, renewal, revocation, re-pairing after expiry | Phones without a valid certificate are refused |
 | **7. mTLS for realtime** | Same phone certificate on the realtime connection | Badge is green; other realtime clients still work |
 
 ## Phase 0 results (2026-12-27, Hermes 1.1.1, qwen4-35b-a3b, through Hermes' API)

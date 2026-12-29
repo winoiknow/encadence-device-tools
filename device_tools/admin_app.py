@@ -13,6 +13,7 @@ password on, as a way in when the provider is down.
 import asyncio
 import json
 import logging
+import math
 import secrets
 import time
 from dataclasses import dataclass
@@ -301,6 +302,21 @@ def build_admin_app(hub: Hub) -> Starlette:
             raise Refused(400, "That person can't have phones yet. Approve them first.")
         return owner
 
+    def certificate(device: Device) -> dict | None:
+        """None while certificates are turned off."""
+        if not hub.certificates.on:
+            return None
+        conn = hub.connections.get(device.id)
+        return {"in_use": bool(conn and conn.verified),
+                "days_left": device.cert_expires and math.floor((device.cert_expires - store.clock()) / 86400)}
+
+    async def reset_certificate(request: Request):
+        who, device = request.state.who, owned(request.state.who, request.path_params["id"])
+        store.reset_certificate(device.id)
+        log.info("%s reset the certificate of %s (%s)", who, device.name, device.id)
+        await hub.drop_revoked()
+        return JSONResponse({"ok": True})
+
     async def state(request: Request):
         now, who = store.clock(), request.state.who
         phones = [d for d in store.devices() if who.may_manage(d.owner)]
@@ -312,7 +328,8 @@ def build_admin_app(hub: Hub) -> Starlette:
             "tools": TOOLS,
             "phones": [{"id": d.id, "name": d.name, "tools": d.tools, "online": d.id in hub.connections,
                         "model": d.model, "app_version": d.app_version, "owner": d.owner,
-                        "seen_s_ago": None if d.last_seen is None else max(0, round(now - d.last_seen))}
+                        "seen_s_ago": None if d.last_seen is None else max(0, round(now - d.last_seen)),
+                        "certificate": certificate(d)}
                        for d in phones],
             "pairings": [{**p, "expires_in_s": round(p["expires"] - now)} for p in store.pairings()
                          if who.may_manage(p["owner"])],
@@ -399,6 +416,7 @@ def build_admin_app(hub: Hub) -> Starlette:
                 Route("/api/pairings/{id}", api(cancel_pairing), methods=["DELETE"]),
                 Route("/api/phones/{id}", api(change), methods=["PUT"]),
                 Route("/api/phones/{id}", api(remove), methods=["DELETE"]),
+                Route("/api/phones/{id}/certificate", api(reset_certificate), methods=["DELETE"]),
                 Route("/api/people/{id}", api(set_role, admin=True), methods=["PUT"]),
             ]),
         ])

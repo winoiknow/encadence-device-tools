@@ -100,6 +100,11 @@
       <legend>What the assistant may do on it</legend>
       <div id="tool-list"></div>
     </fieldset>
+    <div id="cert-row">
+      <p id="cert" role="status"></p>
+      <button type="button" id="reset-cert" aria-describedby="cert-hint">Reset certificate</button>
+      <p id="cert-hint" class="hint">Only if the phone can't connect because its certificate expired or was lost. It then gets a new one.</p>
+    </div>
     <p class="error" role="alert"></p>
     <div class="actions">
       <button type="button" id="remove" class="danger">Remove phone</button>

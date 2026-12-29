@@ -36,8 +36,9 @@ def answer(tool: str, args: dict) -> dict:
 
 
 class FakePhone:
-    def __init__(self, url: str, token: str, respond=answer, tools=TOOLS, model="Simulated phone"):
+    def __init__(self, url: str, token: str, respond=answer, tools=TOOLS, model="Simulated phone", headers=None):
         self.url, self.token, self.respond, self.tools, self.model = url, token, respond, tools, model
+        self.headers = headers or {}
         self.calls: list[dict] = []
         self.code = new_code()
 
@@ -50,7 +51,7 @@ class FakePhone:
 
     async def __aenter__(self):
         self.ws = await websockets.connect(self.url.replace("http", "ws", 1) + "/device",
-                                           additional_headers={"Authorization": f"Bearer {self.token}"})
+                                           additional_headers={**self.headers, "Authorization": f"Bearer {self.token}"})
         await self.send(type="hello", app_version="fake", model=self.model, tools=list(self.tools))
         self.ready = json.loads(await self.ws.recv())
         await self.send(type="conversation.start", code=self.code)

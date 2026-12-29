@@ -17,6 +17,30 @@ than handling the link system-wide, since any app can claim a link scheme.
 | 403 | Wrong, used or expired code |
 | 429 | Too many attempts; wait a minute |
 
+## Certificates
+
+If the server uses phone certificates (mTLS), `ready` says `"request_certificate": true` when this phone should
+get one: it has none, or its own has less than 30 days left. Then, or after a `certificate_required` refusal:
+
+1. Make a new P-256 key in the phone's secure hardware. It must work while the phone is locked.
+2. `POST /certificate` with the bearer token and `{"csr": "<PEM>"}`, a PKCS #10 request with an **empty name and no
+   extensions**; the server decides the name. When renewing, present the current certificate on this request.
+3. Store the answer with the key, then reconnect using it. Delete the old key only once `ready` says
+   `client_verified` is true. Until the new certificate is used, the old one keeps working.
+
+| Status | Meaning |
+|---|---|
+| 200 | `{"certificate", "expires_at"}`: the certificate and its intermediate as PEM, and the expiry in Unix seconds |
+| 400 | The request isn't a plain P-256 or P-384 one |
+| 401 | The phone was removed |
+| 403 | `certificate_mismatch`: this phone has a certificate and must present it |
+| 404 | The server doesn't use certificates |
+| 429, 503 | Try again later. Carry on without one if the server allows it. |
+
+Once a phone has used a certificate, its token alone no longer works. **Never present an expired certificate**: the
+proxy then answers every request, even pairing, with 400. Drop it, and ask the user to pair again or
+to have the certificate reset on the admin page.
+
 ## Connection
 
 Open `wss://<server>/device` with `Authorization: Bearer <token>` and keep it open. Send pings about
@@ -24,6 +48,8 @@ every 20 seconds so NAT doesn't close it; the server does the same. Reconnect wh
 network changes, waiting longer after each failure.
 
 - **401** when connecting, or close code **4401**: the phone was removed. Stop and ask the user to pair again.
+- **403** when connecting: `certificate_required` means get a certificate first (above). `certificate_mismatch` means the
+  phone didn't present its own: ask the user to pair again or have it reset. Don't delete the pairing.
 - **4000**: a newer connection from this phone replaced this one. Don't reconnect.
 - **1008**: the server didn't understand a message. Messages over 64 KB close with **1009**.
 
@@ -32,7 +58,7 @@ Messages are JSON text. Ignore types you don't know.
 | Direction | Message | Notes |
 |---|---|---|
 | Phone | `{"type":"hello","app_version","model","tools":[...]}` | First, within 10 seconds. The tools this app supports. `model` is shown to the admin, for example "Google Pixel 8 Pro"; older apps leave it out. |
-| Server | `{"type":"ready","device_id","name","clock_ms","tools":[...],"security":{"mtls","client_verified"}}` | The tools allowed on this phone. Show the green badge only if `client_verified` is true. |
+| Server | `{"type":"ready","device_id","name","clock_ms","tools":[...],"security":{"mtls","client_verified","request_certificate"}}` | The tools allowed on this phone. Show the green badge only if `client_verified` is true. |
 | Phone | `{"type":"conversation.start","code"}` | At the start of each conversation, and again after reconnecting during one |
 | Server | `{"type":"conversation.ready","code"}` or `{"type":"conversation.refused","code","error"}` | If refused, make a new code |
 | Phone | `{"type":"conversation.end","code"}` | Calls are still accepted for a minute afterwards |
