@@ -9,7 +9,7 @@ really does. People setting up their own phone need the [user guide](USER_GUIDE.
 - NPMPlus, with a hostname for the phones (here `tools.example.com`) and a certificate that phones trust, such as Let's Encrypt
 - Hermes, on this server or in the same network
 - A working [step-ca](https://smallstep.com/docs/step-ca/) server (here `https://ca.example.com`). Setting one up isn't covered here
-- For the phones, a Voice Assistant app newer than v0.10.0. Older versions work, but without a certificate
+- For the phones, [Voice Assistant](https://github.com/winoiknow/android-assistant-grapheneos/releases) v0.11.0 or later. v0.10.0 works too, but without a certificate
 
 **How the parts connect:**
 
@@ -210,6 +210,8 @@ You want to see **Working** and five green checks:
 | The reverse proxy checks certificates | NPMPlus passes on a real certificate, and not a made-up one |
 | Revoking works | The test certificate is on the CA's revocation list |
 
+<img src="docs/images/admin-certificates.png" alt="The Certificates page after a full test: Working, with five green checks" width="600">
+
 If one isn't green, the text next to it says what to change. The first two are checked every minute. The others only change when you
 run the test, so run it again after changing the CA or NPMPlus.
 
@@ -218,12 +220,20 @@ run the test, so run it again after changing the CA or NPMPlus.
 1. Choose **Add phone**, then scan the code in the app under **Settings → Device tools → Tools server**. The
    [user guide](USER_GUIDE.md) shows each step.
 2. **On the admin page**, the phone shows **Verified by its certificate**, with its CN and serial number.
+
+   <img src="docs/images/admin-phones.png" alt="The Phones page, with each phone's certificate, CN and serial number" width="600">
+
 3. **On the phone**, under **Device tools**, it says **verified by this phone's certificate** and shows the same CN and serial number.
+
+   <img src="docs/images/app-paired.png" alt="Device tools in the app, with the certificate's CN, serial number, issuer and expiry" width="320">
+
 4. **At the CA**, look up that CN or serial number, for example in its dashboard. The certificate there is the one the phone uses.
 5. **Try it:** ask the assistant to show a place on the map, once on Wi-Fi and once on mobile data.
 
 The badge in the app stays **yellow** even so. It's green only when the conversation server checks certificates too, which it can't yet.
 Tap the badge to see that the phone's actions are verified.
+
+<img src="docs/images/app-badge.png" alt="The badge's explanation: the conversation uses a token, phone actions use certificates on both sides" width="320">
 
 ### That others are kept out
 

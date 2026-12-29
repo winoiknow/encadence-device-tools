@@ -23,10 +23,10 @@ For directions and maps, you also need a maps app such as Organic Maps.
 
 ## 2. Give it permission
 
-Open **Voice Assistant**. Under **Setup & permissions**, tap the button in each row. A row turns green
-when it's done.
+Open **Voice Assistant**. Under **Setup & permissions**, tap the button in each row. When a row is
+done, it says **Granted ✓** and its button turns gray.
 
-<!-- Screenshot: app, the setup checklist with every row green -->
+<img src="docs/images/app-setup.png" alt="The setup checklist with every row marked Granted" width="320">
 
 | Row | Why it's needed |
 |---|---|
@@ -47,9 +47,11 @@ If Android says a setting is restricted, see [If something doesn't work](#if-som
    answers. They're sent at the start of every conversation.
 3. Scroll to the bottom and tap **Save**.
 
+<img src="docs/images/app-server.png" alt="Server configuration, with example details filled in" width="320">
+
 **Try it:** say "Hey Jarvis", wait for the chime, and ask "What can you do?"
 
-<!-- Screenshot: app, the full view during a conversation -->
+<img src="docs/images/app-conversation.png" alt="A conversation: your words on the right, the assistant's on the left, and Listening at the bottom" width="260">
 
 ## 4. Let it use your phone
 
@@ -65,7 +67,7 @@ the code from its screen.
 4. Choose what the assistant may do on it. You can change this later.
 5. Choose **Get pairing code**. It works once, for 10 minutes.
 
-<!-- Screenshot: phones page, the pairing code -->
+<img src="docs/images/admin-pairing-code.png" alt="The pairing code, as a QR code and as text" width="360">
 
 **On your phone,** in Voice Assistant:
 
@@ -75,7 +77,12 @@ the code from its screen.
    and **Pairing code** shown on the page, then tap **Pair**.
 4. Check that the server name in the question is the one your admin gave you, then tap **Pair**.
 
-You're done when the phone says **Connected to …** and the page says your phone is paired and online.
+<img src="docs/images/app-pair.png" alt="Device tools before pairing, with the Scan QR code button" width="320">
+
+You're done when the phone says **Connected to …** and the page says your phone is paired and online. If your admin uses phone
+certificates, it also says **verified by this phone's certificate** after a few seconds. The CN and serial number are for your admin.
+
+<img src="docs/images/app-paired.png" alt="Device tools after pairing: connected, with the certificate's details" width="320">
 
 **Try it:** say "Hey Jarvis, show me coffee shops nearby." For this, turn on **Share my location with the
 assistant** under **Location** in the app. It's off unless you turn it on, and sends only your rough
@@ -102,6 +109,8 @@ Things to say:
 
 Before it calls, texts or opens an app, it counts down for 3 seconds. Tap **Cancel** to stop it.
 
+<img src="docs/images/app-countdown.png" alt="The countdown before an app opens, with Cancel and Open now" width="320">
+
 ## Your phones page
 
 Sign in at the same address to:
@@ -125,7 +134,7 @@ the assistant itself.
 
 | Problem | Try this |
 |---|---|
-| "Hey Jarvis" does nothing | Check that **Digital assistant app** and **Microphone** are green, and that **Wake word detection** is on |
+| "Hey Jarvis" does nothing | Check that **Digital assistant app** and **Microphone** have a ✓, and that **Wake word detection** is on |
 | It stopped after restarting the phone | Unlock the phone once. If that doesn't help, set the **Digital assistant app** again |
 | It chimes but never answers | Check the internet connection and the details in step 3. In Android's settings for the app, check that **Network** is allowed |
 | Android says a setting is restricted | Open Android's settings for the app, tap ⋮ at the top, choose **Allow restricted settings**, then try again. Only do this for an app you got from your admin |

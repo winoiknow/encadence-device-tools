@@ -131,8 +131,8 @@ the contact lookup four more times after fixing the simulated phone's answer.
 
 - The user portal is written: approval, phone owners, and admins made by admins. Tested in Chrome with
   stand-in accounts and simulated phones. It is live, and approving a real Authentik user works.
-- USER_GUIDE.md walks people through setup. Still to do: screenshots of the page and the app, marked in the
-  guide, and a trial by someone new to it.
+- USER_GUIDE.md walks people through setup, with screenshots that show example data only. Still to do: a trial by someone new
+  to it.
 - Next, outside this project: accounts and personal API keys on the realtime server, so each person can have
   their own Hermes profile and memory. Then update step 3 of the guide.
 
