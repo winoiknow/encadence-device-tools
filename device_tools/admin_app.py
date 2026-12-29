@@ -42,6 +42,7 @@ SSO_WITHIN = 10 * 60
 SIGNED_IN_FOR = 12 * 3600
 SIGN_INS_PER_MINUTE = 5
 REMOTE_SIGN_INS_PER_MINUTE = 20  # from all addresses together, as a visitor may be able to fake theirs
+CA_TESTS_PER_MINUTE = 3
 MAX_BODY = 4096
 MAX_NAME = 40
 PAGE_SIZE = 50
@@ -307,7 +308,8 @@ def build_admin_app(hub: Hub) -> Starlette:
         if not hub.certificates.on:
             return None
         conn = hub.connections.get(device.id)
-        return {"in_use": bool(conn and conn.verified),
+        return {"name": device.id, "serial": device.cert_serial, "revoked": bool(device.cert_revoked),
+                "in_use": bool(conn and conn.verified),
                 "days_left": device.cert_expires and math.floor((device.cert_expires - store.clock()) / 86400)}
 
     async def reset_certificate(request: Request):
@@ -317,6 +319,14 @@ def build_admin_app(hub: Hub) -> Starlette:
         await hub.drop_revoked()
         return JSONResponse({"ok": True})
 
+    async def test_ca(_: Request):
+        if not hub.certificates.on:
+            raise Refused(409, "Phone certificates are turned off.")
+        if not limiter.allow("ca test", CA_TESTS_PER_MINUTE):
+            raise Refused(429, "Too many tests. Wait a minute, then try again.")
+        await hub.ca_check.test()
+        return JSONResponse(hub.ca_check.state())
+
     async def state(request: Request):
         now, who = store.clock(), request.state.who
         phones = [d for d in store.devices() if who.may_manage(d.owner)]
@@ -325,6 +335,7 @@ def build_admin_app(hub: Hub) -> Starlette:
             "people": [{"id": a.id, "name": a.name, "email": a.email, "role": a.role, "in_admin_group": a.in_admin_group,
                         "signed_in_s_ago": max(0, round(now - a.last_sign_in))}
                        for a in store.accounts()] if who.admin else None,
+            "ca": hub.ca_check.state() if who.admin else None,
             "tools": TOOLS,
             "phones": [{"id": d.id, "name": d.name, "tools": d.tools, "online": d.id in hub.connections,
                         "model": d.model, "app_version": d.app_version, "owner": d.owner,
@@ -417,6 +428,7 @@ def build_admin_app(hub: Hub) -> Starlette:
                 Route("/api/phones/{id}", api(change), methods=["PUT"]),
                 Route("/api/phones/{id}", api(remove), methods=["DELETE"]),
                 Route("/api/phones/{id}/certificate", api(reset_certificate), methods=["DELETE"]),
+                Route("/api/ca/test", api(test_ca, admin=True), methods=["POST"]),
                 Route("/api/people/{id}", api(set_role, admin=True), methods=["PUT"]),
             ]),
         ])

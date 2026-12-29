@@ -43,7 +43,7 @@ async def running(settings: Settings):
         _Server(uvicorn.Config(build_admin_app(hub), host=settings.admin_listen_host, port=settings.admin_port,
                                **proxied, **common)),
     ]
-    sweep = asyncio.create_task(hub.sweep_forever())
+    upkeep = [asyncio.create_task(hub.sweep_forever()), asyncio.create_task(hub.ca_check.forever())]
     tasks = [asyncio.create_task(s.serve()) for s in servers]
     try:
         while not all(s.started for s in servers):
@@ -55,7 +55,7 @@ async def running(settings: Settings):
         for s in servers:
             s.should_exit = True
         await asyncio.gather(*tasks, return_exceptions=True)
-        background = [sweep, *hub._tasks]
+        background = [*upkeep, *hub._tasks]
         for t in background:
             t.cancel()
         await asyncio.gather(*background, return_exceptions=True)

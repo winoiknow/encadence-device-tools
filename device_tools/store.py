@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS devices (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, tools TEXT NOT NULL,
   created REAL NOT NULL, last_seen REAL, revoked REAL,
   cert_fingerprint TEXT, cert_expires REAL,            -- the certificate the phone uses
+  cert_serial TEXT, cert_revoked REAL,                 -- known from its first use; when we heard that the CA revoked it
   next_cert_fingerprint TEXT, next_cert_expires REAL,  -- issued, but not used yet: the phone may never have got it
   model TEXT, app_version TEXT,  -- as the phone reports them
   owner TEXT, owner_since REAL   -- people.id, or NULL if only admins manage it
@@ -43,7 +44,8 @@ CREATE INDEX IF NOT EXISTS audit_at ON audit(at);
 # Columns that older databases lack.
 ADDED = {
     "devices": {"model": "TEXT", "app_version": "TEXT", "owner": "TEXT", "owner_since": "REAL",
-                "cert_fingerprint": "TEXT", "cert_expires": "REAL", "next_cert_fingerprint": "TEXT", "next_cert_expires": "REAL"},
+                "cert_fingerprint": "TEXT", "cert_expires": "REAL", "next_cert_fingerprint": "TEXT", "next_cert_expires": "REAL",
+                "cert_serial": "TEXT", "cert_revoked": "REAL"},
     "pairings": {"owner": "TEXT"},
     # Before roles, only members of the admin group could sign in.
     "people": {"id": "TEXT", "role": "TEXT NOT NULL DEFAULT 'pending'", "in_admin_group": "INTEGER NOT NULL DEFAULT 1"},
@@ -66,6 +68,8 @@ class Device:
     owner: str | None = None
     cert_fingerprint: str | None = None
     cert_expires: float | None = None
+    cert_serial: str | None = None
+    cert_revoked: float | None = None
 
 
 @dataclass(frozen=True)
@@ -157,7 +161,7 @@ class Store:
     def _device(row) -> Device | None:
         return row and Device(row["id"], row["name"], tuple(json.loads(row["tools"])), row["last_seen"],
                              row["model"], row["app_version"], row["owner"],
-                             row["cert_fingerprint"], row["cert_expires"])
+                             row["cert_fingerprint"], row["cert_expires"], row["cert_serial"], row["cert_revoked"])
 
     def device(self, device_id: str) -> Device | None:
         return self._device(self._db.execute(
@@ -201,19 +205,29 @@ class Store:
         return self._db.execute("UPDATE devices SET next_cert_fingerprint=?, next_cert_expires=? WHERE id=? AND revoked IS NULL",
                                 (fingerprint, expires, device_id)).rowcount == 1
 
-    def use_certificate(self, device_id: str, fingerprint: str) -> bool:
-        """Whether this is the phone's certificate. The first use of a new one retires the old one."""
+    def use_certificate(self, device_id: str, fingerprint: str, serial: str) -> bool:
+        """Whether this is the phone's certificate, and not revoked. The first use of a new one retires the old one."""
         self._db.execute(
             "UPDATE devices SET cert_fingerprint=next_cert_fingerprint, cert_expires=next_cert_expires, "
             "next_cert_fingerprint=NULL, next_cert_expires=NULL WHERE id=? AND next_cert_fingerprint=? AND revoked IS NULL",
             (device_id, fingerprint))
-        return self._db.execute("SELECT 1 FROM devices WHERE id=? AND cert_fingerprint=? AND revoked IS NULL",
-                                (device_id, fingerprint)).fetchone() is not None
+        return self._db.execute(
+            "UPDATE devices SET cert_serial=? WHERE id=? AND cert_fingerprint=? AND cert_revoked IS NULL AND revoked IS NULL",
+            (serial, device_id, fingerprint)).rowcount == 1
+
+    def revoke_certificates(self, serials: set[str]) -> list[Device]:
+        """The CA revoked these. Returns the phones that lose their certificate now; they need a reset to get another."""
+        hit = [d for d in self.devices() if d.cert_serial in serials and not d.cert_revoked]
+        for d in hit:
+            self._db.execute("UPDATE devices SET cert_revoked=?, next_cert_fingerprint=NULL, next_cert_expires=NULL "
+                             "WHERE id=? AND cert_serial=?", (self.clock(), d.id, d.cert_serial))
+        return hit
 
     def reset_certificate(self, device_id: str) -> bool:
         """Lets the phone in with its token once more, so it can get a new certificate."""
         return self._db.execute(
-            "UPDATE devices SET cert_fingerprint=NULL, cert_expires=NULL, next_cert_fingerprint=NULL, next_cert_expires=NULL "
+            "UPDATE devices SET cert_fingerprint=NULL, cert_expires=NULL, cert_serial=NULL, cert_revoked=NULL, "
+            "next_cert_fingerprint=NULL, next_cert_expires=NULL "
             "WHERE id=? AND revoked IS NULL", (device_id,)).rowcount == 1
 
     # Session codes
@@ -276,16 +290,21 @@ class Store:
         if role == BLOCKED:
             self._db.execute("DELETE FROM pairings WHERE owner=?", (account_id,))
 
+    def setting(self, key: str) -> str | None:
+        row = self._db.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+        return row and row[0]
+
+    def set_setting(self, key: str, value: str):
+        self._db.execute("INSERT OR REPLACE INTO settings VALUES (?,?)", (key, value))
+
     # The admin password
 
     def set_admin_password(self, password: str):
         salt = secrets.token_bytes(16)
-        self._db.execute("INSERT OR REPLACE INTO settings VALUES ('admin_password', ?)",
-                         (f"{salt.hex()}:{_slow_hash(password, salt)}",))
+        self.set_setting("admin_password", f"{salt.hex()}:{_slow_hash(password, salt)}")
 
     def admin_password_hash(self) -> str | None:
-        row = self._db.execute("SELECT value FROM settings WHERE key='admin_password'").fetchone()
-        return row and row[0]
+        return self.setting("admin_password")
 
     @staticmethod
     def password_matches(password: str, stored: str) -> bool:

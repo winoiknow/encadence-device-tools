@@ -44,6 +44,7 @@
       <a href="#phones">Phones</a>
       <a href="#activity">Activity</a>
       <a href="#people" id="people-link" hidden>People <span id="people-count" class="count" hidden></span></a>
+      <a href="#certificates" id="ca-link" hidden>Certificates <span id="ca-dot" class="dot" role="img"></span></a>
     </nav>
     <span id="who" class="hint"></span>
     <button class="sign-out quiet">Sign out</button>
@@ -82,6 +83,21 @@
     <div id="people-list"></div>
     <p class="hint">People appear here after they first sign in. Approved people manage their own phones. Admins manage every phone and everyone's access.</p>
   </main>
+
+  <main id="certificates" hidden>
+    <div class="bar">
+      <h2>Certificates</h2>
+      <button id="ca-test">Run full test</button>
+    </div>
+    <p class="error" role="alert"></p>
+    <section class="card">
+      <p id="ca-status" class="status" role="status"></p>
+      <p id="ca-note" class="hint"></p>
+      <dl id="ca-facts"></dl>
+    </section>
+    <ul id="ca-checks"></ul>
+    <p id="ca-hint" class="hint">The full test gets a certificate from the CA, shows it to the reverse proxy as a phone would, and revokes it again. Phones aren't affected.</p>
+  </main>
 </div>
 
 <dialog id="edit" aria-labelledby="edit-title">
@@ -102,8 +118,9 @@
     </fieldset>
     <div id="cert-row">
       <p id="cert" role="status"></p>
+      <dl id="cert-facts"></dl>
       <button type="button" id="reset-cert" aria-describedby="cert-hint">Reset certificate</button>
-      <p id="cert-hint" class="hint">Only if the phone can't connect because its certificate expired or was lost. It then gets a new one.</p>
+      <p id="cert-hint" class="hint">Only if the phone can't connect because its certificate expired, was lost or was revoked. It then gets a new one.</p>
     </div>
     <p class="error" role="alert"></p>
     <div class="actions">
@@ -118,6 +135,10 @@
 <dialog id="confirm" aria-labelledby="confirm-title">
   <h2 id="confirm-title"></h2>
   <p>It's disconnected right away. To use it again, you'd have to pair it again.</p>
+  <div id="confirm-cert">
+    <p>Its certificate stays valid at the CA. If anything else trusts that CA, revoke this one there too:</p>
+    <dl id="confirm-cert-facts"></dl>
+  </div>
   <p class="error" role="alert"></p>
   <div class="actions">
     <span></span>
