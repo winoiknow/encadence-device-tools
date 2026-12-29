@@ -109,7 +109,7 @@ for 90 days.
 - 30 calls a minute for each phone, of which 5 phone calls and 5 texts.
 - A call is refused if the phone is offline; nothing is saved for later.
 - If a phone drops out mid-call, Hermes is told the outcome is unknown and not to try again.
-- Phone certificates (mTLS) work on the server, but the app can't use them yet, so keep `MTLS=off`.
+- Phone certificates (mTLS) are off unless you set them up. They need an app newer than v0.10.0.
 
 ## Phone certificates
 
@@ -122,7 +122,9 @@ to be installed on the phone, and phones never contact the CA.
 2. **CA.** Copy `step-ca/phone.tpl` to `config/templates/certs/x509/` on the CA, add the provisioner to
    `authority.provisioners` in its `ca.json`, and restart it. It can only issue phone certificates.
 3. **NPMPlus.** On the phones' host, ask for client certificates but keep them **optional**, or new phones can't pair. Trust
-   the CA's root **and** intermediate certificates, with a verify depth of at least 2. On **every** location that leads here, set:
+   the CA's root **and** intermediate certificates (add them as an mTLS certificate). Then add the lines below to the main
+   location (`/`): the unlabeled gear next to the forwarding address opens its box. The box for the whole server doesn't work,
+   because nginx ignores these lines there.
 
    ```nginx
    proxy_set_header X-Client-Proxy  <MTLS_PROXY_SECRET>;
