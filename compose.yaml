@@ -10,7 +10,7 @@ services:
       # Admin page. Internal network only.
       - "${ADMIN_BIND:-127.0.0.1}:8772:8772"
     environment:
-      DEVICE_TOOLS_KEY: ${DEVICE_TOOLS_KEY:?set DEVICE_TOOLS_KEY in .env}
+      DEVICE_TOOLS_KEY: ${DEVICE_TOOLS_KEY:-}
       ALLOWED_HOSTS: ${ALLOWED_HOSTS:-127.0.0.1,localhost}
       ADMIN_HOSTS: ${ADMIN_HOSTS:-}
       ADMIN_URL: ${ADMIN_URL:-}

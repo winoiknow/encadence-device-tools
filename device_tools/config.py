@@ -9,7 +9,7 @@ TOOLS = ("lookup_contact", "place_call", "send_sms", "music_control", "navigate"
 
 @dataclass(frozen=True)
 class Settings:
-    mcp_key: str
+    mcp_key: str = field(default="", repr=False)  # shared by every assistant without its own, and may use every phone
     db_path: str = "/data/device-tools.db"
     listen_host: str = "127.0.0.1"        # MCP port
     phone_listen_host: str = "127.0.0.1"  # phone port
@@ -55,8 +55,8 @@ class Settings:
     renew_before: float = 30 * 24 * 3600  # a phone gets a new certificate this long before the old one expires
 
     def __post_init__(self):
-        if len(self.mcp_key) < 32:
-            raise SystemExit("DEVICE_TOOLS_KEY must be at least 32 characters (try: openssl rand -hex 32)")
+        if self.mcp_key and len(self.mcp_key) < 32:
+            raise SystemExit("DEVICE_TOOLS_KEY must be empty or at least 32 characters (try: openssl rand -hex 32)")
         if self.oidc_issuer and not self.oidc_issuer.startswith(("https://", "http://127.0.0.1:", "http://localhost:")):
             raise SystemExit("OIDC_ISSUER must start with https://")
         if self.mtls not in ("off", "optional", "required"):
@@ -88,7 +88,7 @@ def _switch(name: str, default: bool) -> bool:
 def from_env() -> Settings:
     env = os.environ.get
     return Settings(
-        mcp_key=env("DEVICE_TOOLS_KEY", ""),
+        mcp_key=env("DEVICE_TOOLS_KEY", "").strip(),
         db_path=db_path(),
         listen_host=env("LISTEN_HOST", "127.0.0.1"),
         phone_listen_host=env("PHONE_LISTEN_HOST") or env("LISTEN_HOST", "127.0.0.1"),

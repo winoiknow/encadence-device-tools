@@ -15,7 +15,7 @@ from .ca_check import CaCheck
 from .certificates import Certificates
 from .config import Settings
 from .limits import RateLimiter
-from .store import Store
+from .store import Assistant, Store
 
 log = logging.getLogger("device-tools.hub")
 
@@ -25,6 +25,7 @@ ALL_TOOLS_PER_MINUTE = 30
 
 NO_CODE = "no phone is connected to this conversation"
 UNKNOWN_CODE = "unknown or expired session code; use the one given in this conversation, and don't guess"
+NOT_ITS_PHONE = "you aren't allowed to use this phone; an admin can allow it"
 
 
 def clock_ms() -> int:
@@ -113,18 +114,20 @@ class Hub:
 
     # Hermes side
 
-    async def call(self, code: str, tool: str, args: dict) -> dict:
+    async def call(self, assistant: Assistant | None, code: str, tool: str, args: dict) -> dict:
+        """Without an assistant it's the shared key, which may use every phone."""
         call_id, started = uuid.uuid4().hex, time.monotonic()
         device_id, outcome = None, "abandoned"
         try:
-            device_id, outcome, result = await self._call(call_id, code, tool, args)
+            device_id, outcome, result = await self._call(call_id, assistant, code, tool, args)
             return result
         finally:
             ms = round((time.monotonic() - started) * 1000)
-            self.store.audit(call_id, device_id, tool, outcome, ms)
-            log.info("%s on %s: %s (%d ms)", tool, device_id or "no phone", outcome, ms)
+            self.store.audit(call_id, device_id, tool, outcome, ms, assistant and assistant.id)
+            log.info("%s by %s on %s: %s (%d ms)", tool, assistant.name if assistant else "the shared key",
+                     device_id or "no phone", outcome, ms)
 
-    async def _call(self, call_id, code, tool, args) -> tuple[str | None, str, dict]:
+    async def _call(self, call_id, assistant, code, tool, args) -> tuple[str | None, str, dict]:
         def refuse(outcome, message):
             return device.id if device else None, outcome, {"ok": False, "error": message}
 
@@ -135,6 +138,8 @@ class Hub:
         device = self.store.device_for_code(code, self.settings.code_lifetime)
         if device is None:
             return refuse("unknown_code", UNKNOWN_CODE)
+        if not self._may_use(assistant, device.id):
+            return refuse("not_its_phone", NOT_ITS_PHONE)
         if not self.in_conversation(device.id):
             return refuse("no_conversation", "that phone has no conversation open")
         if tool not in device.tools:
@@ -148,6 +153,8 @@ class Hub:
             return refuse("offline", "the phone is offline; nothing was done")
         if self.store.device(device.id) is None:  # revoked while we waited
             return refuse("unknown_code", UNKNOWN_CODE)
+        if not self._may_use(assistant, device.id):  # the same for its assistant
+            return refuse("not_its_phone", NOT_ITS_PHONE)
         if tool not in conn.tools:
             return refuse("unsupported", f"the app on this phone doesn't support {tool}")
 
@@ -172,6 +179,12 @@ class Hub:
             return refuse("unknown", "the phone didn't report back, so this may or may not have happened. "
                                      "Don't try again; ask the user to check their phone")
         return device.id, "ok" if result["ok"] else "phone_error", result
+
+    def _may_use(self, assistant: Assistant | None, device_id: str) -> bool:
+        if assistant is None:
+            return True
+        now = self.store.assistant(assistant.id)
+        return now is not None and device_id in now.phones
 
     async def _connection(self, device_id: str) -> Connection | None:
         deadline = time.monotonic() + self.settings.offline_wait
