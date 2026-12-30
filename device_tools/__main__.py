@@ -89,7 +89,7 @@ def main():
         case "assistants":
             names = {d.id: d.name for d in store.devices()}
             for a in store.assistants():
-                print(f"{a.id}  {a.name}  (used {ago(a.last_used)})  {', '.join(sorted(names[p] for p in a.phones)) or 'no phones'}")
+                print(f"{a.id}  {a.name}  (last used: {'just now' if ago(a.last_used) == 'online' else ago(a.last_used)})  {', '.join(sorted(names[p] for p in a.phones)) or 'no phones'}")
         case "remove-assistant":
             print("Removed; its key no longer works." if store.remove_assistant(args.id) else "No such assistant.")
         case "set-admin-password":
