@@ -74,7 +74,7 @@ def main():
         case "phones":
             for d in store.devices():
                 tools = "all tools" if set(d.tools) == set(TOOLS) else ", ".join(d.tools) or "no tools"
-                print(f"{d.id}  {d.name}  [{d.model or 'model unknown'}]  ({ago(d.last_seen)})  {tools}")
+                print(f"{d.id}  {d.name}  [{d.model or 'model unknown'}]  ({'blocked' if d.blocked else ago(d.last_seen)})  {tools}")
         case "allow":
             print("Updated." if store.set_tools(args.id, args.tools) else "No such phone.")
         case "revoke":

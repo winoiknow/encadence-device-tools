@@ -61,6 +61,14 @@ class CaCheck:
                 "issuer": self._issuer or (tested and tested["issuer"]), "checks": checks,
                 "tested_s_ago": tested and max(0, round(self.store.clock() - tested["at"]))}
 
+    def tested_at(self) -> float | None:
+        tested = self.certificates.on and self._tested()
+        return tested["at"] if tested else None
+
+    @property
+    def testing(self) -> bool:
+        return self._testing.locked()
+
     def _tested(self) -> dict | None:
         tested = json.loads(self.store.setting("ca_test") or "null")
         return tested if tested and tested["setup"] == self._setup else None

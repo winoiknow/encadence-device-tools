@@ -13,7 +13,7 @@ const DONE = {
 };
 const OUTCOMES = {
   ok: "Done", phone_error: "Cancelled or failed", offline: "Phone was offline", not_allowed: "Not allowed",
-  not_its_phone: "Not this assistant's phone",
+  not_its_phone: "Not this assistant's phone", blocked: "Phone is blocked",
   rate_limited: "Too many requests", unknown: "Unknown: may have happened", no_answer: "Phone didn't answer",
   no_conversation: "No conversation open", no_code: "No phone in the conversation", unknown_code: "Unknown conversation",
   unsupported: "App doesn't support it", abandoned: "Assistant gave up waiting",
@@ -142,7 +142,8 @@ async function showSignIn() {
   $("sso-setup").hidden = !sso || sso.ready;
   $("sign-in-form").hidden = password !== "set";
   $("no-password").hidden = password !== "unset";
-  $("no-way-in").hidden = !!sso || password !== "off";
+  $("no-way-in").hidden = !!sso || session.console || password !== "off";
+  $("use-console").hidden = !session.console;
   (sso?.ready ? $("sso") : $("password")).focus();
 }
 
@@ -221,7 +222,7 @@ const person = id => state.people?.find(p => p.id === id);
 
 /** For admins: who manages a phone besides them. */
 function managedBy(owner) {
-  return !admin ? null : owner === null ? "Managed by admins only" : `Managed by ${owner === state.me ? "you" : person(owner)?.name}`;
+  return !admin ? null : owner === null ? "Managed by admins only" : `Managed by ${owner === state.me ? "you" : person(owner)?.name ?? "someone in the console"}`;
 }
 
 function usedBy(names) {
@@ -235,7 +236,7 @@ function details(...lines) {
 
 let drawn = "";
 function drawPhones() {
-  const rows = state.phones.map(p => ({ ...p, seen: p.online ? "Online" : ago(p.seen_s_ago), may: allowed(p.tools), cert: certificate(p), cn: admin && certificateFacts(p).map(f => f.join(" ")).join(" · "), device: device(p), by: managedBy(p.owner), used: usedBy(p.assistants) }));
+  const rows = state.phones.map(p => ({ ...p, seen: p.blocked ? "Blocked, as its owner has no access" : p.online ? "Online" : ago(p.seen_s_ago), may: allowed(p.tools), cert: certificate(p), cn: admin && certificateFacts(p).map(f => f.join(" ")).join(" · "), device: device(p), by: managedBy(p.owner), used: usedBy(p.assistants) }));
   const waiting = state.pairings.map(p => ({ id: p.id, name: p.name, by: managedBy(p.owner), left: `Code works for ${minutes(p.expires_in_s)} more` }));
   // Redraw only on a change, so buttons keep the keyboard focus.
   const now = JSON.stringify([rows.map(({ seen_s_ago, ...r }) => r), waiting]);
@@ -287,6 +288,7 @@ function openEdit(phone) {
     const choices = state.people.filter(p => ["user", "admin"].includes(p.role) || p.id === owner);
     $("owner").replaceChildren(new Option("Admins only", ""), ...choices.map(p =>
       new Option((p.id === state.me ? `${p.name} (you)` : p.name) + (p.email ? ` – ${p.email}` : ""), p.id)));
+    if (owner && !person(owner)) $("owner").append(new Option("Someone in the console", owner));
     $("owner").value = owner ?? "";
   }
   $("save").textContent = phone ? "Save" : "Get pairing code";

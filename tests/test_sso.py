@@ -17,7 +17,7 @@ async def test_a_member_of_the_group_gets_in(site):
     async with site() as (r, provider, visitor):
         v = visitor()
         first = (await v.get("/admin/api/session")).json()
-        assert first == {"signed_in": False, "name": None, "role": None, "sso": {"name": "Authentik", "ready": True}, "password": "off"}
+        assert first == {"signed_in": False, "name": None, "role": None, "sso": {"name": "Authentik", "ready": True}, "console": False, "password": "off"}
         assert not await v.inside()
         assert await v.sign_in() is None
         assert await v.inside() and (await v.get("/admin/api/session")).json()["name"] == "Eric"

@@ -31,7 +31,7 @@ async def test_nothing_is_readable_or_changeable_without_signing_in(rig):
     async with rig() as r, browser(r) as http:
         r.paired()
         phone = r.hub.store.devices()[0]
-        assert (await http.get("/api/session")).json() == {"signed_in": False, "name": None, "role": None, "sso": None, "password": "unset"}
+        assert (await http.get("/api/session")).json() == {"signed_in": False, "name": None, "role": None, "sso": None, "console": False, "password": "unset"}
         assert (await http.post("/api/session", json={"password": ""})).status_code == 409  # no password yet
         for method, path in [("GET", "state"), ("GET", "activity"), ("POST", "pairings"), ("DELETE", "pairings/x"),
                              ("PUT", f"phones/{phone.id}"), ("DELETE", f"phones/{phone.id}")]:

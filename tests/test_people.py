@@ -206,7 +206,9 @@ async def test_losing_access_takes_effect_at_once(people):
         phone, code = p.phone("Kim's", "Kim"), p.store.create_pairing("Another", TOOLS, 60, p.id("Kim"))
         await call(eric, "PUT", "people/" + p.id("Kim"), role="blocked")
         assert not await kim.inside() and p.store.redeem_pairing(code) is None
-        assert p.store.device(phone)  # the page says so: phones are removed separately
+        assert p.store.device(phone).blocked and (await state(eric))["phones"][0]["blocked"]
+        await call(eric, "PUT", "people/" + p.id("Kim"), role="user")
+        assert await kim.inside() and not p.store.device(phone).blocked
 
 
 async def test_leaving_the_groups_at_the_provider(people):

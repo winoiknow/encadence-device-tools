@@ -7,7 +7,8 @@ It lives under /admin, so it can share a hostname with the phones. Beyond this m
 HTTPS. Changes need a custom header, which other websites can't make a browser send.
 
 People sign in with single sign-on, or as the built-in admin with a password. LOCAL_ADMIN_LOGON turns the
-password on, as a way in when the provider is down.
+password on, as a way in when the provider is down. With UNIFIED_SYSTEM_ACCESS people sign in to the enCadence
+console instead, and only the password works here.
 """
 
 import asyncio
@@ -166,7 +167,7 @@ def build_admin_app(hub: Hub) -> Starlette:
     settings, store = hub.settings, hub.store
     limiter = RateLimiter()
     sessions: dict[str, Session] = {}
-    sso = SingleSignOn(settings, f"{settings.admin_url}{BASE}/sso/callback") if settings.oidc_issuer else None
+    sso = SingleSignOn(settings, f"{settings.admin_url}{BASE}/sso/callback") if settings.oidc_issuer and not settings.unified else None
     pages = {path: (Path(__file__).with_name("admin") / name).read_bytes() for path, (name, _) in FILES.items()}
 
     def visitor(request: Request) -> Visitor | None:
@@ -222,6 +223,7 @@ def build_admin_app(hub: Hub) -> Starlette:
         return JSONResponse({
             "signed_in": who is not None, "name": who and who.name, "role": who and who.role,
             "sso": sso and {"name": settings.oidc_name, "ready": sso.ready},
+            "console": settings.unified,
             "password": "off" if not settings.local_admin else "set" if store.admin_password_hash() else "unset",
         })
 
@@ -343,6 +345,7 @@ def build_admin_app(hub: Hub) -> Starlette:
             "ca": hub.ca_check.state() if who.admin else None,
             "tools": TOOLS,
             "phones": [{"id": d.id, "name": d.name, "tools": d.tools, "online": d.id in hub.connections,
+                        "blocked": d.blocked,
                         "model": d.model, "app_version": d.app_version, "owner": d.owner,
                         "seen_s_ago": None if d.last_seen is None else max(0, round(now - d.last_seen)),
                         "assistants": [a.name for a in assistants if d.id in a.phones],
@@ -374,9 +377,9 @@ def build_admin_app(hub: Hub) -> Starlette:
         who, data = request.state.who, await _body(request)
         device = owned(who, request.path_params["id"])
         name, tools, owner = _name(data.get("name")), _tools(data.get("tools")), new_owner(who, data, device.owner)
-        store.update(device.id, name, tools)
-        store.set_owner(device.id, owner)
+        store.update(device.id, name, tools, owner)
         log.info("%s changed %s (%s)", who, name, device.id)
+        await hub.drop_revoked()  # the new owner may be blocked
         return JSONResponse({"ok": True})
 
     async def remove(request: Request):
@@ -450,10 +453,11 @@ def build_admin_app(hub: Hub) -> Starlette:
             raise Refused(404, "That person isn't known here.")
         if account.id == who.id:
             raise Refused(409, "You can't change your own access. Ask another admin.")
-        if account.in_admin_group:
+        if account.in_admin_group and not account.blocked:
             raise Refused(409, f"{account.name} is an admin through {settings.oidc_name}. Change it there.")
         store.set_role(account.id, role)
         log.info("%s changed %s (%s) from %s to %s", who, account.name, account.id, account.role, role)
+        await hub.drop_revoked()
         return JSONResponse({"ok": True})
 
     return Starlette(

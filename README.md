@@ -25,6 +25,7 @@ docker compose up -d --build
 | 8770 | Hermes (MCP) | **Never.** Internal network only; it uses plain HTTP. |
 | 8771 | Phones | Yes, through NPMPlus with HTTPS and WebSockets on |
 | 8772 | Admin page | Only with single sign-on, through NPMPlus with HTTPS |
+| 8773 | Management API for the enCadence console, off by default | **Never.** See [MANAGEMENT.md](MANAGEMENT.md) |
 
 Phones, session codes and the audit log are in the `data` volume.
 
@@ -78,8 +79,8 @@ Admins approve people under **People**, and choose who manages each phone. Whoev
 also change what the assistant may do on it, so leave a phone to admins if its user shouldn't decide that.
 Leave `OIDC_USER_GROUP` empty to let only admins in.
 
-Changes under People apply at once. Phones keep working when their owner loses access, until they are
-removed. Taking someone out of a group at the provider counts from their next sign-in; to end a session
+Changes under People apply at once. **No access** also stops the person's phones until you give access
+back; the phones stay paired. Taking someone out of a group at the provider counts from their next sign-in; to end a session
 they already have, restart the server.
 
 **The built-in admin** signs in with a password. Set one of at least 12 characters:

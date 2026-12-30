@@ -29,6 +29,7 @@ class Rig:
     mcp_url: str
     phone_url: str
     admin_url: str
+    management_url: str = ""
 
     def paired(self, name="Phone", tools=TOOLS) -> str:
         """Pair a phone directly in the database; returns its token."""
@@ -53,7 +54,7 @@ class Rig:
 def rig(tmp_path):
     @contextlib.asynccontextmanager
     async def start(**settings):
-        base = Settings(mcp_key=KEY, db_path=str(tmp_path / "test.db"), mcp_port=0, phone_port=0, admin_port=0,
+        base = Settings(mcp_key=KEY, db_path=str(tmp_path / "test.db"), mcp_port=0, phone_port=0, admin_port=0, management_port=0,
                         offline_wait=0.3, drop_grace=0.4, result_timeout=3, sweep_every=0.1)
         async with running(replace(base, **settings)) as (hub, *ports):
             yield Rig(hub, *(f"http://127.0.0.1:{port}" for port in ports))

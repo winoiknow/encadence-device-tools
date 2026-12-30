@@ -17,6 +17,7 @@
   <a id="sso" class="button primary" href="sso/login" hidden></a>
   <p id="sso-setup" hidden>Single sign-on isn't set up on the server yet.</p>
   <p id="no-way-in" hidden>Signing in is turned off. Set up single sign-on on the server, or set <code>LOCAL_ADMIN_LOGON=True</code>.</p>
+  <p id="use-console" hidden>Phones are managed in the enCadence console now. Please sign in there.</p>
   <form id="sign-in-form">
     <input type="text" name="username" value="admin" autocomplete="username" hidden>
     <label for="password">Admin password</label>
@@ -213,7 +214,7 @@
       <legend>Access</legend>
       <label class="tool"><input type="radio" name="role" value="user"><span>User<small>Manages only their own phones</small></span></label>
       <label class="tool"><input type="radio" name="role" value="admin"><span>Admin<small>Manages every phone and everyone's access</small></span></label>
-      <label class="tool"><input type="radio" name="role" value="blocked"><span>No access<small>Can't use this page. Phones they already paired keep working until you remove them.</small></span></label>
+      <label class="tool"><input type="radio" name="role" value="blocked"><span>No access<small>Can't use this page, and their phones stop working until you give access back.</small></span></label>
     </fieldset>
     <p class="error" role="alert"></p>
     <div class="actions">

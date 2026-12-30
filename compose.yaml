@@ -9,6 +9,8 @@ services:
       - "${PHONE_BIND:-127.0.0.1}:8771:8771"
       # Admin page. Internal network only.
       - "${ADMIN_BIND:-127.0.0.1}:8772:8772"
+      # Management API. Closed unless UNIFIED_SYSTEM_ACCESS=True. Internal network only; never publish it.
+      - "${MANAGEMENT_BIND:-127.0.0.1}:8773:8773"
     environment:
       DEVICE_TOOLS_KEY: ${DEVICE_TOOLS_KEY:-}
       ALLOWED_HOSTS: ${ALLOWED_HOSTS:-127.0.0.1,localhost}
@@ -30,6 +32,9 @@ services:
       CA_ROOTS: ${CA_ROOTS:-}
       CA_KEY_FILE: ${CA_KEY_FILE:-}
       CA_PROVISIONER: ${CA_PROVISIONER:-}
+      UNIFIED_SYSTEM_ACCESS: ${UNIFIED_SYSTEM_ACCESS:-}
+      MANAGEMENT_API_KEY: ${MANAGEMENT_API_KEY:-}
+      MANAGEMENT_LISTEN_HOST: 0.0.0.0  # inside the container; MANAGEMENT_BIND says who can reach it
       TZ: ${TZ:-UTC}
     volumes:
       - data:/data

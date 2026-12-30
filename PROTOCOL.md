@@ -33,7 +33,7 @@ get one: it has none, or its own has less than 30 days left. Then, or after a `c
 | 200 | `{"certificate", "expires_at"}`: the certificate and its intermediate as PEM, and the expiry in Unix seconds |
 | 400 | The request isn't a plain P-256 or P-384 one |
 | 401 | The phone was removed |
-| 403 | `certificate_mismatch`: this phone has a certificate and must present it. `certificate_revoked`: an admin has to reset it first |
+| 403 | `certificate_mismatch`: this phone has a certificate and must present it. `certificate_revoked`: an admin has to reset it first. `blocked`: an admin has stopped this phone for now |
 | 404 | The server doesn't use certificates |
 | 429, 503 | Try again later. Carry on without one if the server allows it. |
 
@@ -50,6 +50,8 @@ network changes, waiting longer after each failure.
 - **401** when connecting, or close code **4401**: the phone was removed. Stop and ask the user to pair again.
 - **403** when connecting: `certificate_required` means get a certificate first (above). `certificate_mismatch` means the
   phone didn't present its own, and `certificate_revoked` that the CA revoked it: ask the user to pair again or have it reset. Don't delete the pairing.
+  `blocked` means an admin has stopped this phone for now: keep the pairing and keep trying, at most once a minute.
+- **4403**: the phone was just blocked. Do the same.
 - **4000**: a newer connection from this phone replaced this one. Don't reconnect.
 - **1008**: the server didn't understand a message. Messages over 64 KB close with **1009**.
 

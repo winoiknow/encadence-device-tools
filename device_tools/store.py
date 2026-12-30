@@ -4,6 +4,7 @@ Tokens, assistants' keys and pairing codes are stored only as SHA-256 hashes. Al
 is enough. The admin password is chosen by a person, so it gets a slow one. The admin commands open the same file from another process, hence WAL mode.
 """
 
+import contextlib
 import hashlib
 import hmac
 import json
@@ -20,7 +21,8 @@ CREATE TABLE IF NOT EXISTS devices (
   cert_serial TEXT, cert_revoked REAL,                 -- known from its first use; when we heard that the CA revoked it
   next_cert_fingerprint TEXT, next_cert_expires REAL,  -- issued, but not used yet: the phone may never have got it
   model TEXT, app_version TEXT,  -- as the phone reports them
-  owner TEXT, owner_since REAL   -- people.id, or NULL if only admins manage it
+  owner TEXT, owner_since REAL,  -- a person's ID, or NULL if only admins manage it
+  revision INTEGER NOT NULL DEFAULT 1  -- goes up with each change to its name, tools or owner
 );
 CREATE TABLE IF NOT EXISTS pairings (
   code_hash TEXT PRIMARY KEY, name TEXT NOT NULL, tools TEXT NOT NULL, expires REAL NOT NULL, owner TEXT
@@ -39,12 +41,15 @@ CREATE TABLE IF NOT EXISTS people (  -- who has signed in with single sign-on
   PRIMARY KEY (issuer, subject)
 );
 CREATE TABLE IF NOT EXISTS assistants (  -- MCP clients with their own key, such as one Hermes profile each
-  id TEXT PRIMARY KEY, name TEXT NOT NULL, key_hash TEXT NOT NULL UNIQUE, created REAL NOT NULL, last_used REAL, revoked REAL
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, key_hash TEXT NOT NULL UNIQUE, created REAL NOT NULL, last_used REAL, revoked REAL,
+  revision INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE IF NOT EXISTS assistant_phones (  -- which phones each may use
   assistant TEXT NOT NULL REFERENCES assistants(id), device_id TEXT NOT NULL REFERENCES devices(id),
   PRIMARY KEY (assistant, device_id)
 );
+-- People whose phones are stopped. They need not be in people: the enCadence console has its own.
+CREATE TABLE IF NOT EXISTS blocked (person TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS audit_at ON audit(at);
 """
@@ -53,7 +58,8 @@ CREATE INDEX IF NOT EXISTS audit_at ON audit(at);
 ADDED = {
     "devices": {"model": "TEXT", "app_version": "TEXT", "owner": "TEXT", "owner_since": "REAL",
                 "cert_fingerprint": "TEXT", "cert_expires": "REAL", "next_cert_fingerprint": "TEXT", "next_cert_expires": "REAL",
-                "cert_serial": "TEXT", "cert_revoked": "REAL"},
+                "cert_serial": "TEXT", "cert_revoked": "REAL", "revision": "INTEGER NOT NULL DEFAULT 1"},
+    "assistants": {"revision": "INTEGER NOT NULL DEFAULT 1"},
     "pairings": {"owner": "TEXT"},
     "audit": {"assistant": "TEXT"},
     # Before roles, only members of the admin group could sign in.
@@ -79,6 +85,8 @@ class Device:
     cert_expires: float | None = None
     cert_serial: str | None = None
     cert_revoked: float | None = None
+    revision: int = 1
+    blocked: bool = False  # because its owner is
 
 
 @dataclass(frozen=True)
@@ -87,6 +95,7 @@ class Assistant:
     name: str
     phones: frozenset[str]  # devices.id
     last_used: float | None
+    revision: int = 1
 
 
 @dataclass(frozen=True)
@@ -98,10 +107,11 @@ class Account:
     given_role: str
     in_admin_group: bool
     last_sign_in: float
+    blocked: bool = False
 
     @property
     def role(self) -> str:
-        return ADMIN if self.in_admin_group else self.given_role
+        return BLOCKED if self.blocked else ADMIN if self.in_admin_group else self.given_role
 
     @property
     def approved(self) -> bool:
@@ -134,6 +144,7 @@ class Store:
                     self._db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
         self._db.execute("UPDATE people SET id=lower(hex(randomblob(8))) WHERE id IS NULL")
         self._db.execute("CREATE UNIQUE INDEX IF NOT EXISTS people_id ON people(id)")
+        self._db.execute("INSERT OR IGNORE INTO blocked SELECT id FROM people WHERE role=?", (BLOCKED,))
 
     def close(self):
         self._db.close()
@@ -165,7 +176,7 @@ class Store:
 
     def pairings(self) -> list[dict]:
         """Codes still waiting to be used."""
-        return [{"id": r["code_hash"][:16], "name": r["name"], "expires": r["expires"], "owner": r["owner"]} for r in self._db.execute(
+        return [{"id": r["code_hash"][:16], "name": r["name"], "tools": json.loads(r["tools"]), "expires": r["expires"], "owner": r["owner"]} for r in self._db.execute(
             "SELECT * FROM pairings WHERE expires>? ORDER BY expires", (self.clock(),))]
 
     def cancel_pairing(self, pairing_id: str) -> bool:
@@ -174,23 +185,23 @@ class Store:
 
     # Phones
 
+    _DEVICES = "SELECT *, owner IN (SELECT person FROM blocked) AS blocked FROM devices WHERE revoked IS NULL"
+
     @staticmethod
     def _device(row) -> Device | None:
         return row and Device(row["id"], row["name"], tuple(json.loads(row["tools"])), row["last_seen"],
                              row["model"], row["app_version"], row["owner"],
-                             row["cert_fingerprint"], row["cert_expires"], row["cert_serial"], row["cert_revoked"])
+                             row["cert_fingerprint"], row["cert_expires"], row["cert_serial"], row["cert_revoked"],
+                             row["revision"], bool(row["blocked"]))
 
     def device(self, device_id: str) -> Device | None:
-        return self._device(self._db.execute(
-            "SELECT * FROM devices WHERE id=? AND revoked IS NULL", (device_id,)).fetchone())
+        return self._device(self._db.execute(self._DEVICES + " AND id=?", (device_id,)).fetchone())
 
     def device_for_token(self, token: str) -> Device | None:
-        return self._device(self._db.execute(
-            "SELECT * FROM devices WHERE token_hash=? AND revoked IS NULL", (_hash(token),)).fetchone())
+        return self._device(self._db.execute(self._DEVICES + " AND token_hash=?", (_hash(token),)).fetchone())
 
     def devices(self) -> list[Device]:
-        return [self._device(r) for r in self._db.execute(
-            "SELECT * FROM devices WHERE revoked IS NULL ORDER BY created")]
+        return [self._device(r) for r in self._db.execute(self._DEVICES + " ORDER BY created")]
 
     def seen(self, device_id: str):
         self._db.execute("UPDATE devices SET last_seen=? WHERE id=?", (self.clock(), device_id))
@@ -199,17 +210,16 @@ class Store:
         self._db.execute("UPDATE devices SET model=?, app_version=? WHERE id=?", (model, app_version, device_id))
 
     def set_tools(self, device_id: str, tools) -> bool:
-        return self._db.execute("UPDATE devices SET tools=? WHERE id=? AND revoked IS NULL",
+        return self._db.execute("UPDATE devices SET tools=?, revision=revision+1 WHERE id=? AND revoked IS NULL",
                                 (json.dumps(list(tools)), device_id)).rowcount == 1
 
-    def update(self, device_id: str, name: str, tools) -> bool:
-        return self._db.execute("UPDATE devices SET name=?, tools=? WHERE id=? AND revoked IS NULL",
-                                (name, json.dumps(list(tools)), device_id)).rowcount == 1
-
-    def set_owner(self, device_id: str, owner: str | None):
-        """The new owner sees only what happens from now on, not the last owner's activity."""
-        self._db.execute("UPDATE devices SET owner=?1, owner_since=?2 WHERE id=?3 AND owner IS NOT ?1",
-                         (owner, self.clock(), device_id))
+    def update(self, device_id: str, name: str, tools, owner: str | None, revision: int | None = None) -> bool:
+        """False if it's gone, or no longer at that revision. A new owner sees only what happens from now on, not the
+        last owner's activity."""
+        return self._db.execute(
+            "UPDATE devices SET name=?1, tools=?2, owner=?3, owner_since=CASE WHEN owner IS ?3 THEN owner_since ELSE ?4 END, "
+            "revision=revision+1 WHERE id=?5 AND revoked IS NULL AND (?6 IS NULL OR revision=?6)",
+            (name, json.dumps(list(tools)), owner, self.clock(), device_id, revision)).rowcount == 1
 
     def revoke(self, device_id: str) -> bool:
         return self._db.execute("UPDATE devices SET revoked=? WHERE id=? AND revoked IS NULL",
@@ -268,19 +278,25 @@ class Store:
         assistant_id, key = secrets.token_hex(8), secrets.token_urlsafe(32)
         self._db.execute("INSERT INTO assistants (id,name,key_hash,created) VALUES (?,?,?,?)",
                          (assistant_id, name, _hash(key), self.clock()))
-        self._set_phones(assistant_id, phones)
+        with self._together():
+            self._set_phones(assistant_id, phones)
         return self.assistant(assistant_id), key
 
-    def _set_phones(self, assistant_id: str, phones):
+    @contextlib.contextmanager
+    def _together(self):
+        """All of it or none."""
         self._db.execute("BEGIN IMMEDIATE")
-        with self._db:  # all of them or none
-            self._db.execute("DELETE FROM assistant_phones WHERE assistant=?", (assistant_id,))
-            self._db.executemany("INSERT INTO assistant_phones VALUES (?,?)", [(assistant_id, p) for p in set(phones)])
+        with self._db:
+            yield
+
+    def _set_phones(self, assistant_id: str, phones):
+        self._db.execute("DELETE FROM assistant_phones WHERE assistant=?", (assistant_id,))
+        self._db.executemany("INSERT INTO assistant_phones VALUES (?,?)", [(assistant_id, p) for p in set(phones)])
 
     def _assistants(self, where: str, *values) -> list[Assistant]:
         return [Assistant(r["id"], r["name"], frozenset(p[0] for p in self._db.execute(
                     "SELECT p.device_id FROM assistant_phones p JOIN devices d ON d.id=p.device_id "
-                    "WHERE p.assistant=? AND d.revoked IS NULL", (r["id"],))), r["last_used"])
+                    "WHERE p.assistant=? AND d.revoked IS NULL", (r["id"],))), r["last_used"], r["revision"])
                 for r in self._db.execute(f"SELECT * FROM assistants WHERE revoked IS NULL AND {where} "
                                           "ORDER BY name COLLATE NOCASE, id", values).fetchall()]
 
@@ -298,14 +314,20 @@ class Store:
         if assistant.last_used is None or self.clock() - assistant.last_used >= 60:
             self._db.execute("UPDATE assistants SET last_used=? WHERE id=?", (self.clock(), assistant.id))
 
-    def update_assistant(self, assistant_id: str, name: str, phones):
-        self._db.execute("UPDATE assistants SET name=? WHERE id=?", (name, assistant_id))
-        self._set_phones(assistant_id, phones)
+    def update_assistant(self, assistant_id: str, name: str, phones, revision: int | None = None) -> bool:
+        """False if it's gone, or no longer at that revision."""
+        with self._together():
+            found = self._db.execute(
+                "UPDATE assistants SET name=?1, revision=revision+1 WHERE id=?2 AND revoked IS NULL AND (?3 IS NULL OR revision=?3)",
+                (name, assistant_id, revision)).rowcount == 1
+            if found:
+                self._set_phones(assistant_id, phones)
+        return found
 
     def new_assistant_key(self, assistant_id: str) -> str:
         """The old key stops working at once."""
         key = secrets.token_urlsafe(32)
-        self._db.execute("UPDATE assistants SET key_hash=? WHERE id=?", (_hash(key), assistant_id))
+        self._db.execute("UPDATE assistants SET key_hash=?, last_used=NULL, revision=revision+1 WHERE id=?", (_hash(key), assistant_id))
         return key
 
     def remove_assistant(self, assistant_id: str) -> bool:
@@ -345,10 +367,9 @@ class Store:
                                (person.issuer, person.subject)).fetchone()
         return row and row[0]
 
-    @staticmethod
-    def _account(row) -> Account | None:
+    def _account(self, row) -> Account | None:
         return row and Account(row["id"], row["name"], row["email"], row["role"], bool(row["in_admin_group"]),
-                               row["last_sign_in"])
+                               row["last_sign_in"], self.is_blocked(row["id"]))
 
     def account(self, account_id: str) -> Account | None:
         return self._account(self._db.execute("SELECT * FROM people WHERE id=?", (account_id,)).fetchone())
@@ -358,8 +379,29 @@ class Store:
 
     def set_role(self, account_id: str, role: str):
         self._db.execute("UPDATE people SET role=? WHERE id=?", (role, account_id))
-        if role == BLOCKED:
-            self._db.execute("DELETE FROM pairings WHERE owner=?", (account_id,))
+        self.block(account_id, role == BLOCKED)
+
+    def is_blocked(self, person: str) -> bool:
+        return self._db.execute("SELECT 1 FROM blocked WHERE person=?", (person,)).fetchone() is not None
+
+    def block(self, person: str, blocked: bool):
+        """Stops their phones until they're unblocked. Hub.drop_revoked() disconnects them."""
+        with self._together():
+            if blocked:
+                self._db.execute("INSERT OR IGNORE INTO blocked VALUES (?)", (person,))
+                self._db.execute("DELETE FROM pairings WHERE owner=?", (person,))
+            else:
+                self._db.execute("DELETE FROM blocked WHERE person=?", (person,))
+                # Blocked on the admin page: an admin there decides again whether they may sign in.
+                self._db.execute("UPDATE people SET role=? WHERE id=? AND role=?", (PENDING, person, BLOCKED))
+
+    def delete_person(self, person: str):
+        """Removes their phones, their pairing codes and their account here."""
+        with self._together():
+            self._db.execute("UPDATE devices SET revoked=? WHERE owner=? AND revoked IS NULL", (self.clock(), person))
+            self._db.execute("DELETE FROM pairings WHERE owner=?", (person,))
+            self._db.execute("DELETE FROM people WHERE id=?", (person,))
+            self._db.execute("DELETE FROM blocked WHERE person=?", (person,))
 
     def setting(self, key: str) -> str | None:
         row = self._db.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
