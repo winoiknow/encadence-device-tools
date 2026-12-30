@@ -13,6 +13,7 @@ const DONE = {
 };
 const OUTCOMES = {
   ok: "Done", phone_error: "Cancelled or failed", offline: "Phone was offline", not_allowed: "Not allowed",
+  not_its_phone: "Not this assistant's phone",
   rate_limited: "Too many requests", unknown: "Unknown: may have happened", no_answer: "Phone didn't answer",
   no_conversation: "No conversation open", no_code: "No phone in the conversation", unknown_code: "Unknown conversation",
   unsupported: "App doesn't support it", abandoned: "Assistant gave up waiting",
@@ -124,7 +125,7 @@ async function showSignIn() {
   for (const d of document.querySelectorAll("dialog[open]")) d.close();
   state = null;
   calls = [];
-  drawn = drawnPeople = drawnCa = "";
+  drawn = drawnPeople = drawnCa = drawnAssistants = "";
   let session;
   try { session = await api("GET", "session"); } catch (e) {
     if (!$("not-yet").hidden) { timer = setTimeout(showSignIn, POLL_MS); return; }  // keep waiting
@@ -170,7 +171,7 @@ function showApp({ name, role }) {
 let admin = false;
 function showRole(role) {
   admin = role === "admin";
-  $("people-link").hidden = $("ca-link").hidden = $("owner-row").hidden = !admin;
+  $("people-link").hidden = $("assistants-link").hidden = $("ca-link").hidden = $("owner-row").hidden = !admin;
   $("phones-title").textContent = admin ? "Phones" : "Your phones";
 }
 
@@ -199,6 +200,7 @@ async function refresh() {
       route();
     }
     drawPhones();
+    drawAssistants();
     drawPeople();
     drawCa();
     checkPairing();
@@ -222,13 +224,18 @@ function managedBy(owner) {
   return !admin ? null : owner === null ? "Managed by admins only" : `Managed by ${owner === state.me ? "you" : person(owner)?.name}`;
 }
 
+function usedBy(names) {
+  if (names.length) return `Used by ${names.join(", ")}`;
+  return state.shared_key ? null : "No assistant may use it yet" + (admin ? ". Choose one under Assistants" : ". Ask an admin");
+}
+
 function details(...lines) {
   return lines.filter(Boolean).map(l => el("p", "detail", l));
 }
 
 let drawn = "";
 function drawPhones() {
-  const rows = state.phones.map(p => ({ ...p, seen: p.online ? "Online" : ago(p.seen_s_ago), may: allowed(p.tools), cert: certificate(p), cn: admin && certificateFacts(p).map(f => f.join(" ")).join(" · "), device: device(p), by: managedBy(p.owner) }));
+  const rows = state.phones.map(p => ({ ...p, seen: p.online ? "Online" : ago(p.seen_s_ago), may: allowed(p.tools), cert: certificate(p), cn: admin && certificateFacts(p).map(f => f.join(" ")).join(" · "), device: device(p), by: managedBy(p.owner), used: usedBy(p.assistants) }));
   const waiting = state.pairings.map(p => ({ id: p.id, name: p.name, by: managedBy(p.owner), left: `Code works for ${minutes(p.expires_in_s)} more` }));
   // Redraw only on a change, so buttons keep the keyboard focus.
   const now = JSON.stringify([rows.map(({ seen_s_ago, ...r }) => r), waiting]);
@@ -237,7 +244,7 @@ function drawPhones() {
   const focused = document.activeElement?.dataset?.key;
 
   $("phone-list").replaceChildren(...(rows.length ? rows.map(p => row(p.name, [
-    el("p", "status" + (p.online ? " online" : ""), p.seen), ...details(p.device, p.by, p.may, p.cert, p.cn),
+    el("p", "status" + (p.online ? " online" : ""), p.seen), ...details(p.device, p.by, p.used, p.may, p.cert, p.cn),
   ], ["Edit", `Edit ${p.name}`, "edit" + p.id, () => openEdit(state.phones.find(x => x.id === p.id))]))
     : [el("p", "empty", "No phones yet. Choose “Add phone” to pair the first one.")]));
   $("waiting").hidden = !waiting.length;
@@ -384,6 +391,92 @@ $("pair-cancel").onclick = e => act(e.target, $("pair"), async () => {
 $("pair").onclose = () => { pairing = null; $("qr").removeAttribute("src"); $("pair-code").textContent = ""; };
 for (const b of document.querySelectorAll("dialog .close")) b.onclick = () => b.closest("dialog").close();
 
+// Assistants
+
+let drawnAssistants = "";
+let assistant = null;  // the one in the dialog, or null when adding one
+
+function drawAssistants() {
+  if (!admin) return;
+  const name = Object.fromEntries(state.phones.map(p => [p.id, p.name]));
+  const rows = state.assistants.map(a => ({ id: a.id, name: a.name,
+    phones: a.phones.length ? "May use " + a.phones.map(p => name[p]).join(", ") : "May not use any phone",
+    used: a.used_s_ago === null ? "Key not used yet" : ago(a.used_s_ago).replace("Last seen", "Last connected") }));
+  const now = JSON.stringify([rows, state.shared_key]);
+  if (now === drawnAssistants) return;
+  drawnAssistants = now;
+  const focused = document.activeElement?.dataset?.key;
+  $("shared-key").hidden = !state.shared_key;
+  $("assistant-list").replaceChildren(...(rows.length ? rows.map(a => row(a.name, details(a.phones, a.used),
+    ["Edit", `Edit ${a.name}`, "assistant" + a.id, () => openAssistant(state.assistants.find(x => x.id === a.id))]))
+    : [el("p", "empty", "No assistants yet. Choose “Add assistant” to make the first key.")]));
+  refocus(focused);
+}
+
+function openAssistant(a) {
+  assistant = a;
+  $("assistant-title").textContent = a ? `Edit ${a.name}` : "Add an assistant";
+  $("assistant-name").value = a ? a.name : "";
+  $("save-assistant").textContent = a ? "Save" : "Get key";
+  $("remove-assistant").hidden = $("new-key-row").hidden = !a;
+  $("assistant").querySelector(".error").textContent = "";
+  $("assistant-phones").replaceChildren(...(state.phones.length ? state.phones.map(p => {
+    const label = el("label", "tool"), box = el("input");
+    box.type = "checkbox";
+    box.value = p.id;
+    box.checked = !!a && a.phones.includes(p.id);
+    label.append(box, p.name);
+    return label;
+  }) : [el("p", "hint", "No phones yet. You can choose them later.")]));
+  $("assistant").showModal();
+}
+$("add-assistant").onclick = () => state && openAssistant(null);
+
+$("assistant").querySelector("form").onsubmit = e => {
+  e.preventDefault();
+  act($("save-assistant"), e.target, async () => {
+    const body = { name: $("assistant-name").value, phones: [...$("assistant-phones").querySelectorAll(":checked")].map(b => b.value) };
+    if (assistant) await api("PUT", "assistants/" + assistant.id, body);
+    else showKey(body.name.trim(), (await api("POST", "assistants", body)).key);
+    $("assistant").close();
+    refresh();
+  });
+};
+
+function showKey(name, key) {
+  $("key-title").textContent = `Key for ${name}`;
+  $("key-text").textContent = key;
+  $("copied").textContent = "";
+  $("key").showModal();
+}
+$("copy-key").onclick = async () => {
+  try {
+    await navigator.clipboard.writeText($("key-text").textContent);
+    $("copied").textContent = "Copied.";
+  } catch {
+    getSelection().selectAllChildren($("key-text"));
+    $("copied").textContent = "Selected. Copy it with Ctrl+C.";
+  }
+};
+$("key").onclose = () => { $("key-text").textContent = ""; };
+
+function askIfSure(title, button, work) {
+  $("sure-title").textContent = title;
+  $("sure-yes").textContent = button;
+  $("sure").querySelector(".error").textContent = "";
+  $("sure-yes").onclick = e => act(e.target, $("sure"), async () => {
+    await work();
+    $("sure").close();
+    $("assistant").close();
+    refresh();
+  });
+  $("sure").showModal();
+}
+$("remove-assistant").onclick = () => askIfSure(`Remove ${assistant.name}?`, "Remove assistant",
+  () => api("DELETE", "assistants/" + assistant.id));
+$("new-key").onclick = () => askIfSure(`Make a new key for ${assistant.name}?`, "Make a new key",
+  async () => showKey(assistant.name, (await api("POST", `assistants/${assistant.id}/key`)).key));
+
 // People
 
 const ROLES = { user: "User", admin: "Admin", blocked: "No access" };
@@ -510,7 +603,8 @@ function drawCalls() {
   $("calls").replaceChildren(...calls.map(c => {
     const li = el("li"), what = el("span", "", DONE[c.tool] || c.tool), time = el("time", "", format.format(c.at * 1000));
     time.dateTime = new Date(c.at * 1000).toISOString();
-    if (c.phone) what.append(" ", el("span", "phone", `on ${c.phone}`));
+    const where = [c.phone && `on ${c.phone}`, c.assistant && `by ${c.assistant}`].filter(Boolean).join(" ");
+    if (where) what.append(" ", el("span", "phone", where));
     li.append(time, what, el("span", "result " + (c.outcome === "ok" ? "ok" : "failed"), OUTCOMES[c.outcome] || c.outcome));
     return li;
   }));
@@ -520,8 +614,8 @@ $("activity-phone").onchange = () => loadCalls(false);
 $("more").onclick = () => loadCalls(true);
 
 function route() {
-  const page = location.hash === "#activity" ? "activity" : ["#people", "#certificates"].includes(location.hash) && admin ? location.hash.slice(1) : "phones";
-  for (const p of ["phones", "activity", "people", "certificates"]) $(p).hidden = p !== page;
+  const page = location.hash === "#activity" ? "activity" : ["#assistants", "#people", "#certificates"].includes(location.hash) && admin ? location.hash.slice(1) : "phones";
+  for (const p of ["phones", "activity", "assistants", "people", "certificates"]) $(p).hidden = p !== page;
   for (const a of document.querySelectorAll("nav a")) {
     if (a.hash === "#" + page) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");

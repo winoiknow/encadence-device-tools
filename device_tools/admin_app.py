@@ -31,7 +31,7 @@ from .hub import Hub
 from .limits import RateLimiter
 from .pairing import pairing_link
 from .sso import SignInFailed, SingleSignOn
-from .store import ADMIN, BLOCKED, USER, Account, Device
+from .store import ADMIN, BLOCKED, USER, Account, Assistant, Device
 
 log = logging.getLogger("device-tools.admin")
 
@@ -149,10 +149,10 @@ async def _body(request: Request) -> dict:
     return data
 
 
-def _name(value) -> str:
+def _name(value, what: str = "phone") -> str:
     name = " ".join(value.split()) if isinstance(value, str) else ""
     if not name or len(name) > MAX_NAME or not name.isprintable():
-        raise Refused(400, f"Give the phone a name of up to {MAX_NAME} characters.")
+        raise Refused(400, f"Give the {what} a name of up to {MAX_NAME} characters.")
     return name
 
 
@@ -330,16 +330,22 @@ def build_admin_app(hub: Hub) -> Starlette:
     async def state(request: Request):
         now, who = store.clock(), request.state.who
         phones = [d for d in store.devices() if who.may_manage(d.owner)]
+        assistants = store.assistants()
         return JSONResponse({
             "me": who.id, "role": who.role,
             "people": [{"id": a.id, "name": a.name, "email": a.email, "role": a.role, "in_admin_group": a.in_admin_group,
                         "signed_in_s_ago": max(0, round(now - a.last_sign_in))}
                        for a in store.accounts()] if who.admin else None,
+            "assistants": [{"id": a.id, "name": a.name, "phones": sorted(a.phones),
+                            "used_s_ago": None if a.last_used is None else max(0, round(now - a.last_used))}
+                           for a in assistants] if who.admin else None,
+            "shared_key": bool(settings.mcp_key),
             "ca": hub.ca_check.state() if who.admin else None,
             "tools": TOOLS,
             "phones": [{"id": d.id, "name": d.name, "tools": d.tools, "online": d.id in hub.connections,
                         "model": d.model, "app_version": d.app_version, "owner": d.owner,
                         "seen_s_ago": None if d.last_seen is None else max(0, round(now - d.last_seen)),
+                        "assistants": [a.name for a in assistants if d.id in a.phones],
                         "certificate": certificate(d)}
                        for d in phones],
             "pairings": [{**p, "expires_in_s": round(p["expires"] - now)} for p in store.pairings()
@@ -388,8 +394,50 @@ def build_admin_app(hub: Hub) -> Starlette:
             raise Refused(400, "That isn't a valid time.") from None
         rows = store.recent_audit(PAGE_SIZE + 1, phone, before, request.state.who.only)
         return JSONResponse({"more": len(rows) > PAGE_SIZE, "calls": [
-            {"at": r["at"], "phone": r["name"], "tool": r["tool"], "outcome": r["outcome"], "ms": r["ms"]}
+            {"at": r["at"], "phone": r["name"], "tool": r["tool"], "outcome": r["outcome"], "ms": r["ms"],
+             "assistant": r["assistant_name"]}
             for r in rows[:PAGE_SIZE]]})
+
+    # Assistants
+
+    def known(request: Request) -> Assistant:
+        assistant = store.assistant(request.path_params["id"])
+        if assistant is None:
+            raise Refused(404, "That assistant has been removed.")
+        return assistant
+
+    async def assistant_settings(request: Request) -> tuple[str, list[str]]:
+        data = await _body(request)
+        phones, existing = data.get("phones"), {d.id for d in store.devices()}
+        if not isinstance(phones, list) or not all(isinstance(p, str) for p in phones):
+            raise Refused(400, "That list of phones isn't valid.")
+        if not existing.issuperset(phones):
+            raise Refused(409, "One of those phones was just removed. Please try again.")
+        return _name(data.get("name"), "assistant"), phones
+
+    async def add_assistant(request: Request):
+        assistant, key = store.add_assistant(*await assistant_settings(request))
+        log.info("%s added the assistant %s (%s)", request.state.who, assistant.name, assistant.id)
+        return JSONResponse({"id": assistant.id, "key": key}, 201)
+
+    async def change_assistant(request: Request):
+        name, phones = await assistant_settings(request)
+        assistant = known(request)
+        store.update_assistant(assistant.id, name, phones)
+        log.info("%s changed the assistant %s (%s)", request.state.who, name, assistant.id)
+        return JSONResponse({"ok": True})
+
+    async def new_key(request: Request):
+        assistant = known(request)
+        key = store.new_assistant_key(assistant.id)
+        log.info("%s made a new key for the assistant %s (%s)", request.state.who, assistant.name, assistant.id)
+        return JSONResponse({"id": assistant.id, "key": key}, 201)
+
+    async def remove_assistant(request: Request):
+        assistant = known(request)
+        store.remove_assistant(assistant.id)
+        log.info("%s removed the assistant %s (%s)", request.state.who, assistant.name, assistant.id)
+        return JSONResponse({"ok": True})
 
     # People
 
@@ -428,6 +476,10 @@ def build_admin_app(hub: Hub) -> Starlette:
                 Route("/api/phones/{id}", api(change), methods=["PUT"]),
                 Route("/api/phones/{id}", api(remove), methods=["DELETE"]),
                 Route("/api/phones/{id}/certificate", api(reset_certificate), methods=["DELETE"]),
+                Route("/api/assistants", api(add_assistant, admin=True), methods=["POST"]),
+                Route("/api/assistants/{id}", api(change_assistant, admin=True), methods=["PUT"]),
+                Route("/api/assistants/{id}", api(remove_assistant, admin=True), methods=["DELETE"]),
+                Route("/api/assistants/{id}/key", api(new_key, admin=True), methods=["POST"]),
                 Route("/api/ca/test", api(test_ca, admin=True), methods=["POST"]),
                 Route("/api/people/{id}", api(set_role, admin=True), methods=["PUT"]),
             ]),

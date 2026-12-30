@@ -55,9 +55,15 @@ def test_a_database_from_an_older_version_still_works(tmp_path):
     db.execute("CREATE TABLE devices (id TEXT PRIMARY KEY, name TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, "
                "tools TEXT NOT NULL, created REAL NOT NULL, last_seen REAL, revoked REAL, cert_fingerprint TEXT)")
     db.execute("INSERT INTO devices VALUES ('a', 'Phone', 'h', '[]', 1, NULL, NULL, NULL)")
+    db.execute("CREATE TABLE audit (at REAL NOT NULL, call_id TEXT NOT NULL, device_id TEXT, tool TEXT NOT NULL, "
+               "outcome TEXT NOT NULL, ms INTEGER NOT NULL)")
+    db.execute("INSERT INTO audit VALUES (1, '0', 'a', 'show_map', 'ok', 5)")
     db.commit(), db.close()
     s = Store(path)
     assert s.device("a").model is None
     s.describe("a", "Pixel", "1.0")
     s.close()
-    assert Store(path).device("a").model == "Pixel"
+    s = Store(path)
+    assert s.device("a").model == "Pixel"
+    s.audit("1", "a", "navigate", "ok", 5, s.add_assistant("Skylar", ["a"])[0].id)
+    assert [(a["outcome"], a["assistant_name"]) for a in s.recent_audit()] == [("ok", "Skylar"), ("ok", None)]

@@ -38,9 +38,9 @@ class Rig:
     def phone(self, token=None, respond=answer, **kw) -> FakePhone:
         return FakePhone(self.phone_url, token or self.paired(), respond, **kw)
 
-    async def call(self, tool, code, **args) -> dict:
+    async def call(self, tool, code, key=KEY, **args) -> dict:
         """Call a tool the way Hermes does: a real MCP client over HTTP."""
-        async with httpx.AsyncClient(headers={"Authorization": f"Bearer {KEY}"}, timeout=30) as http:
+        async with httpx.AsyncClient(headers={"Authorization": f"Bearer {key}"}, timeout=30) as http:
             async with streamable_http_client(f"{self.mcp_url}/mcp", http_client=http) as (r, w, *_):
                 async with ClientSession(r, w) as session:
                     await session.initialize()

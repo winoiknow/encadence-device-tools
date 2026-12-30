@@ -89,6 +89,7 @@ fieldset { margin: 1.25rem 0 0; padding: 0; border: 0; } legend { padding: 0; ma
 .tool input { flex: none; width: 1.25rem; height: 1.25rem; min-height: 0; margin: 0; accent-color: var(--accent); }
 .tool small { display: block; color: var(--soft); font-size: .875rem; } #person .tool { margin-top: .5rem; }
 #owner-row { margin-top: 1.25rem; } #owner-row label { display: block; margin-bottom: .3rem; } #owner { width: 100%; max-width: none; }
+#shared-key { margin-bottom: 1rem; } #new-key-row { margin-top: 1.25rem; } #key > * { margin-top: .75rem; } #key-text { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bg); }
 #edit-device { margin: -.75rem 0 1rem; } #edit-device:empty { display: none; }
 #pair-check > * { margin-top: .75rem; }
 .actions { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 1.5rem; } .actions span { flex: 1; }

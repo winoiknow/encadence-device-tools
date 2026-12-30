@@ -47,6 +47,11 @@ def main():
     commands.add_parser("revoke", help="remove a phone").add_argument("id")
     commands.add_parser("reset-certificate", help="let a phone get a new certificate, for example after it expired").add_argument("id")
     commands.add_parser("new-ca-key", help="make the key for getting certificates from step-ca").add_argument("file")
+    assistant = commands.add_parser("add-assistant", help="make a key for one assistant, such as a Hermes profile")
+    assistant.add_argument("name")
+    assistant.add_argument("--phones", default="", help="IDs of the phones it may use, comma-separated (default: none)")
+    commands.add_parser("assistants", help="list assistants")
+    commands.add_parser("remove-assistant", help="remove an assistant; its key stops working").add_argument("id")
     commands.add_parser("audit", help="show recent calls").add_argument("-n", type=int, default=30)
     commands.add_parser("set-admin-password", help="set or change the admin page's password")
     args = parser.parse_args()
@@ -76,12 +81,23 @@ def main():
             print("Revoked; it is disconnected within a few seconds." if store.revoke(args.id) else "No such phone.")
         case "reset-certificate":
             print("Done; it gets a new certificate when it connects." if store.reset_certificate(args.id) else "No such phone.")
+        case "add-assistant":
+            phones = [p.strip() for p in args.phones.split(",") if p.strip()]
+            if unknown := set(phones) - {d.id for d in store.devices()}:
+                raise SystemExit(f"No such phone: {', '.join(sorted(unknown))}. Nothing was made.")
+            print(store.add_assistant(args.name, phones)[1])  # only the key, so it can be piped into a file
+        case "assistants":
+            names = {d.id: d.name for d in store.devices()}
+            for a in store.assistants():
+                print(f"{a.id}  {a.name}  (last used: {'just now' if ago(a.last_used) == 'online' else ago(a.last_used)})  {', '.join(sorted(names[p] for p in a.phones)) or 'no phones'}")
+        case "remove-assistant":
+            print("Removed; its key no longer works." if store.remove_assistant(args.id) else "No such assistant.")
         case "set-admin-password":
             set_admin_password(store)
         case "audit":
             for a in reversed(store.recent_audit(args.n)):
                 when = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(a["at"]))
-                print(f"{when}  {a['name'] or '-'}  {a['tool']}  {a['outcome']}  {a['ms']} ms")
+                print(f"{when}  {a['name'] or '-'}  {a['tool']}  {a['outcome']}  by {a['assistant_name'] or '-'}  {a['ms']} ms")
 
 
 def new_ca_key(path: str):

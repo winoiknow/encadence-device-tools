@@ -162,3 +162,6 @@ email address, then choose **Approve**.
 **You can also do step 4 for them.** Once they're approved, choose **Add phone** and pick them under **Who
 manages it**. For a child's phone, leave it on **Admins only**, or the child can change what the assistant
 may do.
+
+**When their phone is paired,** open **Assistants**, edit the assistant they talk to, and tick their phone. Until then,
+the assistant can't use it.

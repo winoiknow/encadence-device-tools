@@ -30,7 +30,10 @@ Phones, session codes and the audit log are in the `data` volume.
 
 ## Connect Hermes
 
-Add `DEVICE_TOOLS_KEY=<the same key>` to the profile's `.env`, and this to its `config.yaml`, then
+Each Hermes profile gets its own key, which reaches only the phones you choose. On the admin page, open
+**Assistants**, choose **Add assistant**, tick its phones and copy the key.
+
+Add `DEVICE_TOOLS_KEY=<that key>` to the profile's `.env`, and this to its `config.yaml`, then
 restart the Hermes gateway:
 
 ```yaml
@@ -47,6 +50,10 @@ mcp_servers:
 Then add the [phone-session](https://github.com/winoiknow/hermes-phone-session) plugin to the same profile. It
 fills in each conversation's session code. Without it the model has to copy the code itself, and sometimes
 says the phone isn't connected when it is.
+
+**The shared key.** `DEVICE_TOOLS_KEY` in this server's own `.env` is a key that reaches every phone. It isn't needed.
+If you use it from an earlier version, it keeps working. To stop using it, give each profile its own key, check
+that each says "Last connected" under **Assistants**, then clear the setting and restart this server.
 
 ## Admin page
 
@@ -101,8 +108,11 @@ These work while the server runs. Put `docker compose exec device-tools python -
 | `phones` | Lists phones: ID, name, online or last seen, tools |
 | `allow <id> navigate,show_map` | Changes a phone's tools at once; also `all` or `none` |
 | `revoke <id>` | Removes a phone and disconnects it |
+| `add-assistant "Skylar" --phones <id>,<id>` | Makes an assistant's key and shows it once |
+| `assistants` | Lists assistants: ID, name, last use, phones |
+| `remove-assistant <id>` | Removes an assistant; its key stops working at once |
 | `set-admin-password` | Sets or changes the built-in admin's password |
-| `audit` | Shows recent calls: phone, tool, outcome and time taken |
+| `audit` | Shows recent calls: phone, tool, outcome, time taken and assistant |
 
 The audit log and server log never hold contacts, numbers, messages or places. Audit records are kept
 for 90 days.

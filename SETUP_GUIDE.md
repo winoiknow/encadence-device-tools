@@ -46,7 +46,6 @@ Fill in these settings in `.env`:
 
 | Setting | Value |
 |---|---|
-| `DEVICE_TOOLS_KEY` | The output of `openssl rand -hex 32`. Hermes signs in with it |
 | `PUBLIC_URL` | `https://tools.example.com` |
 | `PHONE_BIND`, `ADMIN_BIND` | This server's LAN address, so NPMPlus can reach it |
 | `ADMIN_HOSTS` | `tools.example.com` |
@@ -63,8 +62,6 @@ docker compose ps
 ```
 
 After a few seconds, `ps` should say `healthy`. If not, `docker compose logs` says why.
-
-**Connect Hermes** as described in the [README](README.md#connect-hermes).
 
 **To update later:** `git pull`, then `docker compose up -d --build`. Phones reconnect by themselves. Phones, people and the
 activity log are in the `data` volume and stay.
@@ -99,14 +96,18 @@ such as Authentik, create an OAuth2/OpenID application:
 Then fill in the `OIDC_` settings in `.env` and run `docker compose up -d`. The password now stops working. If the provider ever
 breaks, set `LOCAL_ADMIN_LOGON=True` and run `docker compose up -d` again to get back in with it.
 
-Admins see four pages:
+Admins see five pages:
 
 | Page | What it's for |
 |---|---|
 | **Phones** | Add, change and remove phones, choose what the assistant may do on each, and see their certificates |
 | **Activity** | What the assistant did, without names, numbers, messages or places |
+| **Assistants** | Make a key for each assistant, and choose which phones it may use |
 | **People** | Approve people, make them admins, or take their access away |
 | **Certificates** | Which CA is in use, and whether everything around it works. The dot in the menu shows the same at a glance |
+
+**Connect Hermes.** Under **Assistants**, make a key for each Hermes profile, then follow the
+[README](README.md#connect-hermes). When you add a phone later, come back here to choose which assistants may use it.
 
 ## 4. Connect the CA
 

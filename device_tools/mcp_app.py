@@ -6,6 +6,7 @@ import re
 from typing import Annotated, Literal
 
 from mcp.server import MCPServer
+from mcp.server.mcpserver import Context
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
 from pydantic import Field
@@ -13,6 +14,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from .hub import Hub
+from .store import Assistant
 
 log = logging.getLogger("device-tools.mcp")
 
@@ -37,14 +39,17 @@ def build_mcp(hub: Hub) -> MCPServer:
         "Tools that act on the user's own phone. Report what the result says: only say something was done if "
         "'ok' is true, and give the reason if it is false."))
 
+    async def call(ctx: Context, code: str, tool: str, args: dict) -> Result:
+        return await hub.call(ctx.request_context.request.state.assistant, code, tool, args)
+
     @mcp.tool(annotations=LOOKUP)
-    async def lookup_contact(query: Text, session_code: Code = "") -> Result:
+    async def lookup_contact(ctx: Context, query: Text, session_code: Code = "") -> Result:
         """Find people in the phone's contacts. Use it when a name could mean several people; place_call and
         send_sms can look up a clear name by themselves."""
-        return await hub.call(session_code, "lookup_contact", {"query": query})
+        return await call(ctx, session_code, "lookup_contact", {"query": query})
 
     @mcp.tool(annotations=ACTION)
-    async def place_call(name: Text | None = None, number: Text | None = None, session_code: Code = "") -> Result:
+    async def place_call(ctx: Context, name: Text | None = None, number: Text | None = None, session_code: Code = "") -> Result:
         """Call someone from the user's phone. Give the contact's name as the user said it, or a number only if
         the user or lookup_contact gave it. The phone shows a short countdown so the user can cancel; no need
         to ask for confirmation first."""
@@ -54,10 +59,10 @@ def build_mcp(hub: Hub) -> MCPServer:
             name, number = None, name  # dictated numbers sometimes arrive as the name
         if (number and not NUMBER.fullmatch(number)) or (name and MASKED.search(name)):
             return BAD_NUMBER
-        return await hub.call(session_code, "place_call", _given(name=name, number=number))
+        return await call(ctx, session_code, "place_call", _given(name=name, number=number))
 
     @mcp.tool(annotations=ACTION)
-    async def send_sms(to: Text, body: Annotated[str, Field(min_length=1, max_length=1600)],
+    async def send_sms(ctx: Context, to: Text, body: Annotated[str, Field(min_length=1, max_length=1600)],
                        session_code: Code = "") -> Result:
         """Send a text message from the user's phone. 'to' is a contact's name as the user said it, or a number.
         'body' must be what the user told you to say. If they haven't told you, don't call this and don't make up
@@ -65,20 +70,20 @@ def build_mcp(hub: Hub) -> MCPServer:
         The phone shows a short countdown so the user can cancel."""
         if MASKED.search(to):
             return BAD_NUMBER
-        return await hub.call(session_code, "send_sms", {"to": to, "body": body})
+        return await call(ctx, session_code, "send_sms", {"to": to, "body": body})
 
     @mcp.tool(annotations=ACTION)
-    async def music_control(action: Literal["play", "pause", "next", "previous"], session_code: Code = "") -> Result:
+    async def music_control(ctx: Context, action: Literal["play", "pause", "next", "previous"], session_code: Code = "") -> Result:
         """Control whatever is playing on the user's phone."""
-        return await hub.call(session_code, "music_control", {"action": action})
+        return await call(ctx, session_code, "music_control", {"action": action})
 
     @mcp.tool(annotations=ACTION)
-    async def navigate(destination: Text, session_code: Code = "") -> Result:
+    async def navigate(ctx: Context, destination: Text, session_code: Code = "") -> Result:
         """Start directions to a place or address on the user's phone."""
-        return await hub.call(session_code, "navigate", {"destination": destination})
+        return await call(ctx, session_code, "navigate", {"destination": destination})
 
     @mcp.tool(annotations=ACTION)
-    async def show_map(query: Text | None = None,
+    async def show_map(ctx: Context, query: Text | None = None,
                        latitude: Annotated[float, Field(ge=-90, le=90)] | None = None,
                        longitude: Annotated[float, Field(ge=-180, le=180)] | None = None,
                        session_code: Code = "") -> Result:
@@ -86,14 +91,14 @@ def build_mcp(hub: Hub) -> MCPServer:
         For nearby places, find the place first and pass its coordinates, with its name as the query."""
         if (latitude is None) != (longitude is None) or (latitude is None and not query):
             return {"ok": False, "error": "give a query, or both latitude and longitude"}
-        return await hub.call(session_code, "show_map", _given(query=query, latitude=latitude, longitude=longitude))
+        return await call(ctx, session_code, "show_map", _given(query=query, latitude=latitude, longitude=longitude))
 
     @mcp.tool(annotations=ACTION)
-    async def open_url(url: Annotated[str, Field(max_length=2000, pattern=r"^[Hh][Tt][Tt][Pp][Ss]?://")],
+    async def open_url(ctx: Context, url: Annotated[str, Field(max_length=2000, pattern=r"^[Hh][Tt][Tt][Pp][Ss]?://")],
                        session_code: Code = "") -> Result:
         """Open a web page in the browser on the user's phone. Use it when the user asks to see or open a page,
         not to look something up yourself."""
-        return await hub.call(session_code, "open_url", {"url": url})
+        return await call(ctx, session_code, "open_url", {"url": url})
 
     @mcp.custom_route("/health", methods=["GET"])
     async def health(_: Request):
@@ -107,20 +112,32 @@ def _given(**args) -> dict:
 
 
 class RequireKey:
-    """Every path except /health needs the key. Never logs the key that was sent."""
+    """Every path except /health needs an assistant's own key or the shared one. Never logs the key that was sent."""
 
-    def __init__(self, app, key: str):
-        self.app, self.key = app, key.encode()
+    def __init__(self, app, hub: Hub):
+        self.app, self.store, self.shared = app, hub.store, hub.settings.mcp_key.encode()
+
+    def _allowed(self, scheme: bytes, key: bytes) -> tuple[bool, Assistant | None]:
+        if scheme.lower() != b"bearer" or not key:
+            return False, None
+        if self.shared and hmac.compare_digest(key, self.shared):
+            return True, None
+        assistant = self.store.assistant_for_key(key.decode("latin-1"))
+        if assistant:
+            self.store.assistant_seen(assistant)
+        return assistant is not None, assistant
 
     async def __call__(self, scope, receive, send):
         if scope["type"] == "http" and scope["path"] != "/health":
             header = dict(scope["headers"]).get(b"authorization", b"")
             scheme, _, given = header.partition(b" ")
-            if scheme.lower() != b"bearer" or not hmac.compare_digest(given.strip(), self.key):
+            allowed, assistant = self._allowed(scheme, given.strip())
+            if not allowed:
                 log.warning("refused %s %s: %s", scope["method"], scope["path"],
                             "wrong key" if header else "no Authorization header")
                 await JSONResponse({"error": "unauthorized"}, 401)(scope, receive, send)
                 return
+            scope = {**scope, "state": {**scope.get("state", {}), "assistant": assistant}}
         await self.app(scope, receive, send)
 
 
@@ -129,4 +146,4 @@ def build_mcp_app(hub: Hub):
     app = build_mcp(hub).streamable_http_app(
         stateless_http=True, json_response=True,
         transport_security=TransportSecuritySettings(allowed_hosts=hosts))
-    return RequireKey(app, hub.settings.mcp_key)
+    return RequireKey(app, hub)

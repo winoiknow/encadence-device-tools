@@ -43,6 +43,7 @@
     <nav>
       <a href="#phones">Phones</a>
       <a href="#activity">Activity</a>
+      <a href="#assistants" id="assistants-link" hidden>Assistants</a>
       <a href="#people" id="people-link" hidden>People <span id="people-count" class="count" hidden></span></a>
       <a href="#certificates" id="ca-link" hidden>Certificates <span id="ca-dot" class="dot" role="img"></span></a>
     </nav>
@@ -71,6 +72,16 @@
     <p class="hint">What the assistant asked the phones to do in the last 90 days. Contacts, numbers, messages and places are never recorded.</p>
     <ul id="calls"></ul>
     <button id="more" hidden>Show earlier</button>
+  </main>
+
+  <main id="assistants" hidden>
+    <div class="bar">
+      <h2>Assistants</h2>
+      <button id="add-assistant" class="primary">Add assistant</button>
+    </div>
+    <p id="shared-key" class="card" hidden>The shared key in <code>DEVICE_TOOLS_KEY</code> is on. Any assistant with it can use every phone. Once each assistant has its own key, clear it on the server and restart.</p>
+    <div id="assistant-list"></div>
+    <p class="hint">Give each assistant its own key, for example one for each Hermes profile. It can use only the phones you choose, and only while that phone is in a conversation with it.</p>
   </main>
 
   <main id="people" hidden>
@@ -144,6 +155,53 @@
     <span></span>
     <button type="button" class="close">Keep it</button>
     <button type="button" id="confirm-remove" class="danger filled">Remove phone</button>
+  </div>
+</dialog>
+
+<dialog id="assistant" aria-labelledby="assistant-title">
+  <form>
+    <h2 id="assistant-title"></h2>
+    <label for="assistant-name">Name</label>
+    <input id="assistant-name" maxlength="40" required autocomplete="off" placeholder="Skylar">
+    <fieldset>
+      <legend>Phones it may use</legend>
+      <div id="assistant-phones"></div>
+    </fieldset>
+    <div id="new-key-row">
+      <button type="button" id="new-key" aria-describedby="new-key-hint">Make a new key</button>
+      <p id="new-key-hint" class="hint">If the key was lost or someone else saw it. The current key stops working right away.</p>
+    </div>
+    <p class="error" role="alert"></p>
+    <div class="actions">
+      <button type="button" id="remove-assistant" class="danger">Remove assistant</button>
+      <span></span>
+      <button type="button" class="close">Cancel</button>
+      <button id="save-assistant" class="primary"></button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="sure" aria-labelledby="sure-title">
+  <h2 id="sure-title"></h2>
+  <p>Its key stops working right away, so it can't use any phone until you give it a new one.</p>
+  <p class="error" role="alert"></p>
+  <div class="actions">
+    <span></span>
+    <button type="button" class="close">Cancel</button>
+    <button type="button" id="sure-yes" class="danger filled"></button>
+  </div>
+</dialog>
+
+<dialog id="key" aria-labelledby="key-title">
+  <h2 id="key-title"></h2>
+  <p>Copy it now. It can't be shown again.</p>
+  <pre id="key-text" tabindex="0"></pre>
+  <button type="button" id="copy-key">Copy</button>
+  <p id="copied" class="hint" role="status"></p>
+  <p>In Hermes, put it in this profile's <code>.env</code> as <code>DEVICE_TOOLS_KEY</code>, then restart the gateway.</p>
+  <div class="actions">
+    <span></span>
+    <button type="button" class="close primary">Done</button>
   </div>
 </dialog>
 
