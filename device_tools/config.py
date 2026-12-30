@@ -30,6 +30,12 @@ class Settings:
     ca_provisioner: str = "device-tools"
     ca_key_file: str = ""       # the provisioner's private key
 
+    # The enCadence console manages this server through its own port, and people sign in there instead of here.
+    unified: bool = False
+    management_key: str = field(default="", repr=False)
+    management_listen_host: str = "127.0.0.1"
+    management_port: int = 8773
+
     local_admin: bool = True    # whether the built-in admin's password works
 
     # Single sign-on for the admin page.
@@ -57,6 +63,8 @@ class Settings:
     def __post_init__(self):
         if self.mcp_key and len(self.mcp_key) < 32:
             raise SystemExit("DEVICE_TOOLS_KEY must be empty or at least 32 characters (try: openssl rand -hex 32)")
+        if self.unified and len(self.management_key) < 32:
+            raise SystemExit("UNIFIED_SYSTEM_ACCESS needs MANAGEMENT_API_KEY, at least 32 characters (try: openssl rand -hex 32)")
         if self.oidc_issuer and not self.oidc_issuer.startswith(("https://", "http://127.0.0.1:", "http://localhost:")):
             raise SystemExit("OIDC_ISSUER must start with https://")
         if self.mtls not in ("off", "optional", "required"):
@@ -85,6 +93,13 @@ def _switch(name: str, default: bool) -> bool:
     raise SystemExit(f"{name} must be True or False")
 
 
+def _port(name: str, default: int) -> int:
+    try:
+        return int(os.environ.get(name, "").strip() or default)
+    except ValueError:
+        raise SystemExit(f"{name} must be a port number") from None
+
+
 def from_env() -> Settings:
     env = os.environ.get
     return Settings(
@@ -98,6 +113,10 @@ def from_env() -> Settings:
         trusted_proxies=env("TRUSTED_PROXIES", "").strip(),
         public_url=env("PUBLIC_URL", "").rstrip("/"),
         admin_url=(env("ADMIN_URL") or env("PUBLIC_URL", "")).rstrip("/"),
+        unified=_switch("UNIFIED_SYSTEM_ACCESS", default=False),
+        management_key=env("MANAGEMENT_API_KEY", "").strip(),
+        management_listen_host=env("MANAGEMENT_LISTEN_HOST", "").strip() or "127.0.0.1",
+        management_port=_port("MANAGEMENT_PORT", Settings.management_port),
         # Without single sign-on it's the only way in, so on unless turned off.
         local_admin=_switch("LOCAL_ADMIN_LOGON", default=not env("OIDC_ISSUER", "").strip()),
         oidc_issuer=env("OIDC_ISSUER", "").strip(),

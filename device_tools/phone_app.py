@@ -101,6 +101,8 @@ def build_phone_app(hub: Hub) -> Starlette:
         device = paired_phone(request.headers)
         if device is None:
             return JSONResponse({"error": "unauthorized"}, 401)
+        if device.blocked:
+            return JSONResponse({"error": "blocked"}, 403)
         if not certificates.on:
             return JSONResponse({"error": "certificates are turned off"}, 404)
         if not limiter.allow(("certificate", device.id), CERTIFICATES_PER_MINUTE):
@@ -131,6 +133,8 @@ def build_phone_app(hub: Hub) -> Starlette:
             await ws.send_denial_response(JSONResponse({"error": "unauthorized"}, 401))
             return
         try:
+            if device.blocked:
+                raise Refused("blocked")
             verified = certificates.check(device, ws.headers)
             if settings.mtls == "required" and not verified:
                 raise Refused("certificate_required")

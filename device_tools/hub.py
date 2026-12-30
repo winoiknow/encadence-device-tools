@@ -25,6 +25,7 @@ ALL_TOOLS_PER_MINUTE = 30
 
 NO_CODE = "no phone is connected to this conversation"
 UNKNOWN_CODE = "unknown or expired session code; use the one given in this conversation, and don't guess"
+BLOCKED = "this phone is blocked; an admin can unblock it"
 NOT_ITS_PHONE = "you aren't allowed to use this phone; an admin can allow it"
 
 
@@ -140,6 +141,8 @@ class Hub:
             return refuse("unknown_code", UNKNOWN_CODE)
         if not self._may_use(assistant, device.id):
             return refuse("not_its_phone", NOT_ITS_PHONE)
+        if device.blocked:
+            return refuse("blocked", BLOCKED)
         if not self.in_conversation(device.id):
             return refuse("no_conversation", "that phone has no conversation open")
         if tool not in device.tools:
@@ -151,8 +154,11 @@ class Hub:
         conn = await self._connection(device.id)
         if conn is None:
             return refuse("offline", "the phone is offline; nothing was done")
-        if self.store.device(device.id) is None:  # revoked while we waited
+        now = self.store.device(device.id)
+        if now is None:  # revoked while we waited
             return refuse("unknown_code", UNKNOWN_CODE)
+        if now.blocked:
+            return refuse("blocked", BLOCKED)
         if not self._may_use(assistant, device.id):  # the same for its assistant
             return refuse("not_its_phone", NOT_ITS_PHONE)
         if tool not in conn.tools:
@@ -195,7 +201,7 @@ class Hub:
     # Upkeep
 
     async def sweep_forever(self):
-        """Drop revoked phones and reset certificates (the admin commands run in another process) and tidy old records."""
+        """Drop removed and blocked phones and reset certificates (the admin commands run in another process) and tidy old records."""
         next_prune = 0.0
         while True:
             try:
@@ -213,7 +219,11 @@ class Hub:
         for conn in list(self.connections.values()):
             device = self.store.device(conn.device_id)
             if device is None:
+                self.disconnect(conn)  # at once, however long closing takes
                 await self._close(conn, 4401, "revoked")
+            elif device.blocked:
+                self.disconnect(conn)
+                await self._close(conn, 4403, "blocked")  # it keeps trying, and gets in once it's unblocked
             elif conn.verified and (device.cert_revoked or device.cert_fingerprint != conn.certificate):
                 # After a reset it comes back for a new one; if revoked, it's refused from now on.
                 await self._close(conn, 1012, "certificate changed")
