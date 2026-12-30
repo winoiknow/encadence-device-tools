@@ -108,6 +108,8 @@ class Account:
     in_admin_group: bool
     last_sign_in: float
     blocked: bool = False
+    issuer: str = ""
+    subject: str = ""  # the provider's permanent ID for this person
 
     @property
     def role(self) -> str:
@@ -369,7 +371,7 @@ class Store:
 
     def _account(self, row) -> Account | None:
         return row and Account(row["id"], row["name"], row["email"], row["role"], bool(row["in_admin_group"]),
-                               row["last_sign_in"], self.is_blocked(row["id"]))
+                               row["last_sign_in"], self.is_blocked(row["id"]), row["issuer"], row["subject"])
 
     def account(self, account_id: str) -> Account | None:
         return self._account(self._db.execute("SELECT * FROM people WHERE id=?", (account_id,)).fetchone())
