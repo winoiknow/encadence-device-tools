@@ -299,6 +299,7 @@ async def test_people_known_from_the_admin_page(people):  # noqa: F811
         assert (session["sso"], session["console"], session["password"]) == (None, True, "off")
         assert (await v.get("/admin/sso/login")).headers["location"] == "/admin/?problem=setup"
         async with client(p.r) as http:
+            assert all(x["issuer"] and x["subject"] and x["in_admin_group"] in (True, False) for x in (await http.get("people")).json()["items"])
             assert [(x["id"], x["name"], x["role"]) for x in (await http.get("people")).json()["items"]] == [
                 (p.id("Eric"), "Eric", "admin"), (p.id("Kim"), "Kim", "user")]
             for name, role in (("Eric", "admin"), ("Kim", "user")):

@@ -334,7 +334,8 @@ def build_management_app(hub: Hub) -> Starlette:
 
     async def people(_: Request):
         return JSONResponse({"items": [
-            {"id": a.id, "name": a.name, "email": a.email, "role": a.role, "last_sign_in": _time(a.last_sign_in)} for a in store.accounts()]})
+            {"id": a.id, "name": a.name, "email": a.email, "role": a.role, "in_admin_group": a.in_admin_group,
+             "issuer": a.issuer, "subject": a.subject, "last_sign_in": _time(a.last_sign_in)} for a in store.accounts()]})
 
     def person_id(request: Request) -> str:
         if not PERSON.fullmatch(request.path_params["id"]):
