@@ -21,13 +21,13 @@ async def until(condition):
             await asyncio.sleep(0.02)
 
 
-def a_proxy(r, monkeypatch, change=None, leaks=False, answer=lambda with_certificate: 200):
+def a_proxy(r, monkeypatch, change=None, leaks=False, keep=None, answer=lambda with_certificate: 200):
     """Stands in for NPMPlus. `change` edits the headers it adds; with `leaks` the visitor's own win."""
     async def through(identity, visitors):
         nonce = "n" * 32
         r.hub.certificates.expected[nonce] = None
         added = {**(shown(identity) if identity else NOTHING_SHOWN), **(change or {})}
-        sent = {**added, **visitors, "X-Client-Proxy": added["X-Client-Proxy"]} if leaks else {**visitors, **added}
+        sent = {**added, **visitors, "X-Client-Proxy": added["X-Client-Proxy"], **({keep: added[keep]} if keep else {})} if leaks else {**visitors, **added}
         status = answer(bool(identity))
         if status == 200:
             await r.http.get(f"{r.phone_url}/health", headers={**sent, "X-Device-Tools-Check": nonce})
@@ -56,9 +56,10 @@ async def test_a_good_setup_is_shown_as_working_and_leaves_no_certificate_behind
     ({"change": {"X-Client-Proxy": ""}}, "MTLS_PROXY_SECRET"),
     ({"change": {"X-Client-Verify": "NONE"}}, "doesn't pass the certificate on"),
     ({"leaks": True}, "make up"),
+    ({"leaks": True, "change": {"X-Client-Verify": "TRAEFIK"}, "keep": "X-Client-Verify"}, "make up"),
     ({"answer": lambda with_certificate: 400}, "optional"),
     ({"answer": lambda with_certificate: 400 if with_certificate else 200}, "must trust"),
-    ({"answer": lambda with_certificate: 404}, "phone port")], ids=["secret", "verify", "forged", "insists", "untrusted", "elsewhere"])
+    ({"answer": lambda with_certificate: 404}, "phone port")], ids=["secret", "verify", "forged", "forged for Traefik", "insists", "untrusted", "elsewhere"])
 async def test_proxy_mistakes_are_named(certs, monkeypatch, proxy, says):
     async with certs(public_url="https://tools.test") as r:
         a_proxy(r, monkeypatch, **proxy)

@@ -100,6 +100,27 @@ async def test_headers_count_only_from_the_proxy_and_with_a_good_certificate(cer
         assert await refusal(r, token, {**mine, **change}) == (403, "certificate_mismatch")
 
 
+def other_proxies(headers):
+    """The same certificate as Caddy and Traefik pass it on."""
+    pem = unquote(headers["X-Client-Cert"])
+    bare = "".join(pem.split("-----")[2].split())
+    proxy = {"X-Client-Proxy": headers["X-Client-Proxy"]}
+    return ({**proxy, "X-Client-Verify": "SUCCESS", "X-Client-Cert": bare},
+            {**proxy, "X-Client-Verify": "TRAEFIK", "X-Forwarded-Tls-Client-Cert": f"{bare},{bare[::-1]}"})
+
+
+async def test_caddy_and_traefik_pass_it_on_their_own_way(certs):
+    async with certs() as r:
+        token = r.paired()
+        mine = await r.get(token)
+        for headers in other_proxies(mine):
+            assert (await security(r, token, headers))["client_verified"], headers
+        caddy, traefik = other_proxies(mine)
+        for headers in ({**caddy, "X-Client-Cert": ""}, {**caddy, "X-Client-Cert": "!junk"}, {**traefik, "X-Forwarded-Tls-Client-Cert": ""},
+                        {**traefik, "X-Client-Verify": "NONE"}, {**caddy, "X-Client-Cert": "", "X-Forwarded-Tls-Client-Cert": mine["X-Client-Cert"]}):
+            assert await refusal(r, token, headers) == (403, "certificate_mismatch"), headers
+
+
 async def test_another_phones_certificate_is_no_use(certs):
     async with certs() as r:
         token, other = r.paired("One"), r.paired("Two")

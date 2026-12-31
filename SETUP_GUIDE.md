@@ -169,6 +169,7 @@ provisioner with `step ca provisioner add` instead, with the same name, public k
 
 Use that gear, not the **Custom Nginx Configuration** box for the whole server, where nginx ignores these lines. The `/admin`
 location doesn't need them. Another nginx works the same way, with `ssl_verify_client optional` and `ssl_verify_depth 2` or more.
+For Caddy and Traefik, see [enCadence's proxy settings](https://github.com/winoiknow/enCadence-voice/tree/main/suite/proxy).
 
 ### On the Device Tools Server: turn it on
 
