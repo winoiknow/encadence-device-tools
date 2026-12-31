@@ -157,3 +157,7 @@ To try it without a phone, pair the simulated one. It prints a session code and 
 ```sh
 python -m device_tools.fake_phone http://127.0.0.1:8771 <pairing code>
 ```
+
+## License
+
+Apache 2.0, see [LICENSE](LICENSE). © 2026 winoiknow (Eric Alborn, Anteon Group).
