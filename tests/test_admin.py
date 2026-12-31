@@ -180,6 +180,13 @@ async def test_addresses_without_the_page_name_lead_to_it(rig):
             assert page.status_code == 200 and page.url.path == "/admin/"
 
 
+async def test_the_icons_are_served(rig):
+    async with rig() as r, httpx.AsyncClient() as http:
+        for name, kind in (("favicon.svg", "image/svg+xml"), ("mark.svg", "image/svg+xml"), ("apple-touch-icon.png", "image/png")):
+            answer = await http.get(f"{r.admin_url}/admin/{name}")
+            assert (answer.status_code, answer.headers["content-type"]) == (200, kind)
+
+
 async def test_the_page_shows_what_the_phone_says_it_is(rig):
     async with rig() as r, browser(r) as http:
         await signed_in(r, http)

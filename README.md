@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/images/banner.png" alt="enCadence Device Tools Server" width="100%"></p>
+
 # Device Tools Server
 
 Lets a [Hermes](https://hermes-agent.nousresearch.com/) agent use tools on phones running the
