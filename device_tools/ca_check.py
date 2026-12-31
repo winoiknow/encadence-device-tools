@@ -171,7 +171,8 @@ class CaCheck:
         if not self.settings.public_url:
             return _check(title, WARN, "Not tested, because PUBLIC_URL isn't set.")
         leaf = issued.chain[:issued.chain.index("-----END CERTIFICATE-----") + 26]
-        forged = {"X-Client-Proxy": "made-up", "X-Client-Verify": "SUCCESS", "X-Client-Cert": quote(leaf)}
+        forged = {"X-Client-Proxy": "made-up", "X-Client-Verify": "SUCCESS", "X-Client-Cert": quote(leaf),
+                  "X-Forwarded-Tls-Client-Cert": quote(leaf)}
         private = key.private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption()).decode()
         try:
             status, seen = await self.through_proxy(issued.chain + private, {})
@@ -188,7 +189,7 @@ class CaCheck:
         if not seen["proxy"]:
             return _check(title, FAIL, "It doesn't send X-Client-Proxy with the value of MTLS_PROXY_SECRET. Check the three header lines.")
         if without["fingerprint"]:
-            return _check(title, FAIL, "It lets visitors make up X-Client-Verify and X-Client-Cert. Check the three header lines.")
+            return _check(title, FAIL, "It lets visitors make up the certificate headers. Check the lines that set them.")
         if seen["fingerprint"] != issued.fingerprint:
             return _check(title, FAIL, "It doesn't pass the certificate on. Ask for client certificates there, and check the three header lines.")
         return _check(title, OK, "It passed on the test certificate, and not a made-up one.")
