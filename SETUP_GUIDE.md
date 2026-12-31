@@ -9,7 +9,7 @@ really does. People setting up their own phone need the [user guide](USER_GUIDE.
 - NPMPlus, with a hostname for the phones (here `tools.example.com`) and a certificate that phones trust, such as Let's Encrypt
 - Hermes, on this server or in the same network
 - A working [step-ca](https://smallstep.com/docs/step-ca/) server (here `https://ca.example.com`). Setting one up isn't covered here
-- For the phones, [Voice Assistant](https://github.com/winoiknow/android-assistant-grapheneos/releases) v0.11.0 or later. v0.10.0 works too, but without a certificate
+- For the phones, [Voice Assistant](https://github.com/winoiknow/encadence-mobile-assistant/releases) v0.11.0 or later. v0.10.0 works too, but without a certificate
 
 **How the parts connect:**
 
@@ -36,8 +36,8 @@ Parts 1 to 3 work without a CA. You can add part 4 later.
 ## 1. Run the server
 
 ```sh
-git clone https://github.com/winoiknow/Device-Tools-Server.git
-cd Device-Tools-Server
+git clone https://github.com/winoiknow/encadence-device-tools.git
+cd encadence-device-tools
 cp .env.example .env
 chmod 600 .env
 ```

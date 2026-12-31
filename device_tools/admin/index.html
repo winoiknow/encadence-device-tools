@@ -5,14 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Device Tools</title>
-<link rel="icon" href="data:,">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="stylesheet" href="style.css">
 <script src="app.js" defer></script>
 </head>
 <body>
 
 <main id="sign-in" class="narrow" hidden>
-  <h1>Device Tools</h1>
+  <h1 class="brand"><img src="mark.svg" alt="">Device Tools</h1>
   <p id="problem" class="error" role="alert"></p>
   <a id="sso" class="button primary" href="sso/login" hidden></a>
   <p id="sso-setup" hidden>Single sign-on isn't set up on the server yet.</p>
@@ -40,7 +41,7 @@
 
 <div id="app" hidden>
   <header>
-    <h1>Device Tools</h1>
+    <h1 class="brand"><img src="mark.svg" alt="">Device Tools</h1>
     <nav>
       <a href="#phones">Phones</a>
       <a href="#activity">Activity</a>

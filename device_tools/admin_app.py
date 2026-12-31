@@ -50,7 +50,9 @@ PAGE_SIZE = 50
 LOCAL = {"127.0.0.1", "localhost"}
 
 FILES = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
-         "/style.css": ("style.css", "text/css")}
+         "/style.css": ("style.css", "text/css"),
+         "/favicon.svg": ("favicon.svg", "image/svg+xml"), "/mark.svg": ("mark.svg", "image/svg+xml"),
+         "/apple-touch-icon.png": ("apple-touch-icon.png", "image/png")}
 
 HEADERS = {
     "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
