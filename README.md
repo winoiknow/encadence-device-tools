@@ -6,6 +6,10 @@ Lets a [Hermes](https://hermes-agent.nousresearch.com/) agent use tools on phone
 [GrapheneOS voice assistant](https://github.com/winoiknow/encadence-mobile-assistant), without a VPN.
 Phones connect out to this server; Hermes reaches it through MCP.
 
+> 📖 **Part of enCadence.** To install it together with the console, conversations and voice recognition, start with the
+> **[enCadence wiki](https://github.com/winoiknow/enCadence-voice/wiki)**. It covers [phone actions](https://github.com/winoiknow/enCadence-voice/wiki/Phone-actions), [connecting Hermes](https://github.com/winoiknow/enCadence-voice/wiki/Connect-Hermes),
+> [device certificates](https://github.com/winoiknow/enCadence-voice/wiki/Device-certificates) and [troubleshooting](https://github.com/winoiknow/enCadence-voice/wiki/Troubleshooting). This page is for running the server alone.
+
 **Status: works with the Android app from v0.10.0, tested with one phone at home and over 5G.**
 [SETUP_GUIDE.md](SETUP_GUIDE.md) is for admins: building the image, connecting a CA and checking that it all works.
 [USER_GUIDE.md](USER_GUIDE.md) walks people through setting up their phone. [PLAN.md](PLAN.md) has the
