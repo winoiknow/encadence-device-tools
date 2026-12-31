@@ -1,7 +1,7 @@
 # Device Tools Server: plan
 
 Lets the Hermes agent use tools on a phone running the
-[GrapheneOS voice assistant](https://github.com/winoiknow/android-assistant-grapheneos), without a VPN.
+[GrapheneOS voice assistant](https://github.com/winoiknow/encadence-mobile-assistant), without a VPN.
 It replaces the webhook server on the phone, which can't be reached from outside the LAN because
 mobile carriers use CGNAT. First goal: one phone. Final goal: easy for a family or small organization.
 

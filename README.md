@@ -3,7 +3,7 @@
 # Device Tools Server
 
 Lets a [Hermes](https://hermes-agent.nousresearch.com/) agent use tools on phones running the
-[GrapheneOS voice assistant](https://github.com/winoiknow/android-assistant-grapheneos), without a VPN.
+[GrapheneOS voice assistant](https://github.com/winoiknow/encadence-mobile-assistant), without a VPN.
 Phones connect out to this server; Hermes reaches it through MCP.
 
 **Status: works with the Android app from v0.10.0, tested with one phone at home and over 5G.**
