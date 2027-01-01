@@ -29,7 +29,11 @@ def answer(tool: str, args: dict) -> dict:
             return {"ok": True, "dialed": args.get("number", "+15550100")}
         case "send_sms":
             return {"ok": True, "to": args["to"]}
-        case "navigate" | "show_map" | "open_url":
+        case "calendar_events":
+            return {"ok": True, "now": "2027-01-01T12:00 Fri", "events": [{"title": "Dentist", "start": "2027-01-01T15:00 Fri", "end": "2027-01-01T15:30 Fri"}]}
+        case "read_notifications":
+            return {"ok": True, "notifications": [{"id": "0123456789ab", "app": "Messages", "title": "Mom", "text": "Dinner at 7?", "can_reply": True}]}
+        case "navigate" | "show_map" | "open_url" | "open_app":
             return {"ok": True, "status": "opened"}
         case _:
             return {"ok": True}

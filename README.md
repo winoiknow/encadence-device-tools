@@ -15,7 +15,9 @@ Phones connect out to this server; Hermes reaches it through MCP.
 [USER_GUIDE.md](USER_GUIDE.md) walks people through setting up their phone. [PLAN.md](PLAN.md) has the
 design and phases, and [PROTOCOL.md](PROTOCOL.md) what the app must do.
 
-Tools: `lookup_contact`, `place_call`, `send_sms`, `music_control`, `navigate`, `show_map`, `open_url`.
+Tools: `lookup_contact`, `place_call`, `send_sms`, `music_control`, `navigate`, `show_map`, `open_url`. App versions after
+0.12.2 add `open_app`, `set_alarm`, `set_timer`, `set_volume`, `flashlight`, `calendar_events`, `add_calendar_event`,
+`read_notifications` and `reply_to_notification`. Phones that were already paired get them when you allow them.
 
 ## Run it
 
@@ -52,7 +54,7 @@ mcp_servers:
     timeout: 60
 ```
 
-`hermes -p <profile> mcp test phone` should list the seven tools.
+`hermes -p <profile> mcp test phone` should list the phone tools.
 
 Then add the [phone-session](https://github.com/winoiknow/hermes-phone-session) plugin to the same profile. It
 fills in each conversation's session code. Without it the model has to copy the code itself, and sometimes
@@ -126,7 +128,7 @@ for 90 days.
 
 ## Limits
 
-- 30 calls a minute for each phone, of which 5 phone calls and 5 texts.
+- 30 calls a minute for each phone, of which 5 phone calls, 5 texts, 5 replies and 5 new calendar events.
 - A call is refused if the phone is offline; nothing is saved for later.
 - If a phone drops out mid-call, Hermes is told the outcome is unknown and not to try again.
 - Phone certificates (mTLS) are off unless you set them up. They need app v0.11.0 or later.
