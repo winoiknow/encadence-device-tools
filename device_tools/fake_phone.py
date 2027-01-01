@@ -35,6 +35,8 @@ def answer(tool: str, args: dict) -> dict:
             return {"ok": True, "notifications": [{"id": "0123456789ab", "app": "Messages", "title": "Mom", "text": "Dinner at 7?", "can_reply": True}]}
         case "read_screen":
             return {"ok": True, "screens": [{"app": "Browser", "address": "example.org/bread", "text": "Bake for 40 minutes"}]}
+        case "control_screen":
+            return {"ok": True, "app": "Contacts", "can_tap": ["Search", "New contact"]}
         case "navigate" | "show_map" | "open_url" | "open_app":
             return {"ok": True, "status": "opened"}
         case _:

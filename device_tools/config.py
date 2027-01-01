@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 # Every tool the phone app offers. The names match the app's ToolRouter.
 TOOLS = ("lookup_contact", "place_call", "send_sms", "music_control", "navigate", "show_map", "open_url",
          "open_app", "set_alarm", "set_timer", "set_volume", "flashlight", "calendar_events", "add_calendar_event",
-         "read_notifications", "reply_to_notification", "read_screen")
+         "read_notifications", "reply_to_notification", "read_screen", "control_screen")
 
 
 @dataclass(frozen=True)

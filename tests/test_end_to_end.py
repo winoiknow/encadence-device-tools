@@ -31,6 +31,7 @@ CALLS = {
     "read_notifications": {"app": "Signal"},
     "reply_to_notification": {"id": "0123456789ab", "text": "On my way"},
     "read_screen": {},
+    "control_screen": {"action": "tap", "target": "New contact"},
 }
 
 
@@ -56,6 +57,13 @@ async def test_every_tool_reaches_the_phone_and_returns_its_result(rig):
 
 async def test_every_tool_is_tried():
     assert set(CALLS) == set(TOOLS)
+
+
+async def test_half_a_control_request_never_reaches_the_phone(rig):
+    async with rig() as r, r.phone() as phone:
+        for args in ({"action": "tap"}, {"action": "type"}):
+            assert not (await r.call("control_screen", phone.code, **args))["ok"]
+        assert phone.calls == []
 
 
 async def test_phone_errors_reach_hermes(rig):

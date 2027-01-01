@@ -8,13 +8,13 @@ const TOOLS = {
   navigate: "Start directions", show_map: "Show places on a map", open_url: "Open websites",
   open_app: "Open apps", set_alarm: "Set alarms", set_timer: "Start timers", set_volume: "Change the volume", flashlight: "Use the flashlight",
   calendar_events: "Read the calendar", add_calendar_event: "Add calendar events", read_notifications: "Read notifications", reply_to_notification: "Answer messages",
-  read_screen: "Read the screen",
+  read_screen: "Read the screen", control_screen: "Control apps",
 };
 const DONE = {
   lookup_contact: "Looked up a contact", place_call: "Call", send_sms: "Text", music_control: "Music",
   navigate: "Directions", show_map: "Map", open_url: "Website",
   open_app: "Opened an app", set_alarm: "Alarm", set_timer: "Timer", set_volume: "Volume", flashlight: "Flashlight",
-  calendar_events: "Read the calendar", add_calendar_event: "Calendar event", read_notifications: "Read notifications", reply_to_notification: "Reply", read_screen: "Read the screen",
+  calendar_events: "Read the calendar", add_calendar_event: "Calendar event", read_notifications: "Read notifications", reply_to_notification: "Reply", read_screen: "Read the screen", control_screen: "Controlled an app",
 };
 const OUTCOMES = {
   ok: "Done", phone_error: "Cancelled or failed", offline: "Phone was offline", not_allowed: "Not allowed",
