@@ -30,6 +30,7 @@ CALLS = {
     "add_calendar_event": {"title": "Dentist", "start": "2027-01-05T15:00", "minutes": 30},
     "read_notifications": {"app": "Signal"},
     "reply_to_notification": {"id": "0123456789ab", "text": "On my way"},
+    "read_screen": {},
 }
 
 

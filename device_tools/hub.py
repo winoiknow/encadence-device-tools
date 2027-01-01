@@ -19,7 +19,7 @@ from .store import Assistant, Store
 
 log = logging.getLogger("device-tools.hub")
 
-READ_ONLY = {"lookup_contact", "calendar_events", "read_notifications"}
+READ_ONLY = {"lookup_contact", "calendar_events", "read_notifications", "read_screen"}
 PER_MINUTE = {"place_call": 5, "send_sms": 5, "reply_to_notification": 5, "add_calendar_event": 5}
 ALL_TOOLS_PER_MINUTE = 30
 
