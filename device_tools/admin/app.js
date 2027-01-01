@@ -8,7 +8,7 @@ const TOOLS = {
   navigate: "Start directions", show_map: "Show places on a map", open_url: "Open websites",
   open_app: "Open apps", set_alarm: "Set alarms", set_timer: "Start timers", set_volume: "Change the volume", flashlight: "Use the flashlight",
   calendar_events: "Read the calendar", add_calendar_event: "Add calendar events", read_notifications: "Read notifications", reply_to_notification: "Answer messages",
-  read_screen: "Read the screen", control_screen: "Control apps",
+  read_screen: "Read the screen", control_screen: "Control apps (experimental)",
 };
 const DONE = {
   lookup_contact: "Looked up a contact", place_call: "Call", send_sms: "Text", music_control: "Music",
@@ -307,7 +307,7 @@ function openEdit(phone) {
     box.type = "checkbox";
     box.value = t;
     box.checked = !phone || phone.tools.includes(t);
-    label.append(box, TOOLS[t] || t);
+    label.append(box, (TOOLS[t] || t) + (t === "control_screen" ? ": use at your own risk" : ""));
     return label;
   }));
   $("edit").showModal();

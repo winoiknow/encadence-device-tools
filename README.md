@@ -18,6 +18,7 @@ design and phases, and [PROTOCOL.md](PROTOCOL.md) what the app must do.
 Tools: `lookup_contact`, `place_call`, `send_sms`, `music_control`, `navigate`, `show_map`, `open_url`. App versions after
 0.12.2 add `open_app`, `set_alarm`, `set_timer`, `set_volume`, `flashlight`, `calendar_events`, `add_calendar_event`,
 `read_notifications`, `reply_to_notification`, `read_screen` and `control_screen`. Phones that were already paired get them when you allow them.
+`control_screen` is experimental: use it at your own risk.
 
 ## Run it
 
