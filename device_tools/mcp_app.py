@@ -218,7 +218,9 @@ def build_mcp(hub: Hub) -> MCPServer:
         tasks, limits = PhoneTasks(hub), RateLimiter()
 
         @mcp.tool(annotations=ACTION)
-        async def autopilot(ctx: Context, app: Annotated[str, Field(min_length=1, max_length=100, description="The app's name")],
+        async def autopilot(ctx: Context, app: Annotated[str, Field(min_length=1, max_length=100, description=(
+                                "The app's full name as the user said it: \"Nextcloud Deck\" and \"Nextcloud\" are different apps. If you can't tell "
+                                "which app they mean, ask them; don't open apps to look for it."))],
                             goal: Annotated[str, Field(min_length=1, max_length=1000, description=(
                                 "What should be done or found out in this app, complete in itself, with every name, number and text it needs. "
                                 "Leave out how."))],
