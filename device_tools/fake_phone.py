@@ -29,7 +29,17 @@ def answer(tool: str, args: dict) -> dict:
             return {"ok": True, "dialed": args.get("number", "+15550100")}
         case "send_sms":
             return {"ok": True, "to": args["to"]}
-        case "navigate" | "show_map" | "open_url":
+        case "calendar_events":
+            return {"ok": True, "now": "2027-01-01T12:00 Fri", "events": [{"title": "Dentist", "start": "2027-01-01T15:00 Fri", "end": "2027-01-01T15:30 Fri"}]}
+        case "read_notifications":
+            return {"ok": True, "notifications": [{"id": "0123456789ab", "app": "Messages", "title": "Mom", "text": "Dinner at 7?", "can_reply": True}]}
+        case "read_screen":
+            return {"ok": True, "screens": [{"app": "Browser", "address": "example.org/bread", "text": "Bake for 40 minutes"}]}
+        case "control_screen" if args["action"] == "look":
+            return {"ok": True, "app": "Contacts", "can_tap": ["Search", "New contact"], "picture": "/9j/2Q=="}
+        case "control_screen":
+            return {"ok": True, "app": "Contacts", "can_tap": ["Search", "New contact"]}
+        case "navigate" | "show_map" | "open_url" | "open_app":
             return {"ok": True, "status": "opened"}
         case _:
             return {"ok": True}

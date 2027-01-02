@@ -35,6 +35,8 @@ services:
       UNIFIED_SYSTEM_ACCESS: ${UNIFIED_SYSTEM_ACCESS:-}
       MANAGEMENT_API_KEY: ${MANAGEMENT_API_KEY:-}
       MANAGEMENT_LISTEN_HOST: 0.0.0.0  # inside the container; MANAGEMENT_BIND says who can reach it
+      GUI_MODEL_URL: ${GUI_MODEL_URL:-}
+      GUI_MODEL_KEY: ${GUI_MODEL_KEY:-}
       TZ: ${TZ:-UTC}
     volumes:
       - data:/data

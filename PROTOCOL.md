@@ -53,7 +53,7 @@ network changes, waiting longer after each failure.
   `blocked` means an admin has stopped this phone for now: keep the pairing and keep trying, at most once a minute.
 - **4403**: the phone was just blocked. Do the same.
 - **4000**: a newer connection from this phone replaced this one. Don't reconnect.
-- **1008**: the server didn't understand a message. Messages over 64 KB close with **1009**.
+- **1008**: the server didn't understand a message. Messages over 64 KB close with **1009**, or over 2 MB if the server has a model for autopilot.
 
 Messages are JSON text. Ignore types you don't know.
 
@@ -66,6 +66,17 @@ Messages are JSON text. Ignore types you don't know.
 | Phone | `{"type":"conversation.end","code"}` | Calls are still accepted for a minute afterwards |
 | Server | `{"type":"tool.call","id","tool","args","clock_ms","start_within_ms"}` | See below |
 | Phone | `{"type":"tool.result","id","result":{"ok":true,...}}` | What `ToolRouter.handle` returns; `ok` is required |
+
+## Autopilot (experimental)
+
+If the server has a model that does whole tasks, it sends `control_screen` calls that the assistant can't make itself:
+
+- `{"action":"look","task":"..."}`: answer `{"ok":true,"app","picture","can_tap":[...]}`. `picture` is a JPEG in base64, of at most
+  1008 x 2240 pixels, that shows only the allowed app. Refuse it unless the user turned on autopilot.
+- `tap` with `x` and `y` from 0 to 1000 across the whole screen, and `hold` for a long press.
+- All calls of one task have the same `task`. Once the user starts talking, refuse the rest of them.
+- `"stop": true` in a refusal ends the task, for example because the user said no. Without it the model may try something else.
+- `"needs_spoken_yes": true` ends it too, and `button` names what the assistant taps after the yes.
 
 ## Session codes
 

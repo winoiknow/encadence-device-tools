@@ -6,6 +6,7 @@ import httpx
 import pytest
 import websockets
 
+from device_tools.config import TOOLS
 from device_tools.fake_phone import FakePhone, answer
 
 from conftest import KEY
@@ -20,6 +21,17 @@ CALLS = {
     "navigate": {"destination": "123 Main St"},
     "show_map": {"latitude": 47.62, "longitude": -122.35, "query": "Space Needle"},
     "open_url": {"url": "https://grapheneos.org"},
+    "open_app": {"name": "Camera"},
+    "set_alarm": {"time": "07:30", "days": ["mon", "fri"], "label": "Work"},
+    "set_timer": {"seconds": 600},
+    "set_volume": {"sound": "media", "percent": 40},
+    "flashlight": {"on": True},
+    "calendar_events": {"start": "2027-01-02", "days": 2},
+    "add_calendar_event": {"title": "Dentist", "start": "2027-01-05T15:00", "minutes": 30},
+    "read_notifications": {"app": "Signal"},
+    "reply_to_notification": {"id": "0123456789ab", "text": "On my way"},
+    "read_screen": {},
+    "control_screen": {"action": "tap", "target": "New contact"},
 }
 
 
@@ -41,6 +53,17 @@ async def test_every_tool_reaches_the_phone_and_returns_its_result(rig):
         assert {c["tool"]: c["args"] for c in phone.calls} == CALLS
         assert len(phone.calls) == len(CALLS)
         assert all(0 <= c["clock_ms"] - phone.ready["clock_ms"] < 5000 for c in phone.calls)
+
+
+async def test_every_tool_is_tried():
+    assert set(CALLS) == set(TOOLS)
+
+
+async def test_half_a_control_request_never_reaches_the_phone(rig):
+    async with rig() as r, r.phone() as phone:
+        for args in ({"action": "tap"}, {"action": "type"}):
+            assert not (await r.call("control_screen", phone.code, **args))["ok"]
+        assert phone.calls == []
 
 
 async def test_phone_errors_reach_hermes(rig):
@@ -188,7 +211,11 @@ async def test_bad_arguments_never_reach_the_phone(rig):
     async with rig() as r, r.phone() as phone:
         bad = [("open_url", {"url": "intent://x"}), ("open_url", {"url": "file:///etc"}), ("place_call", {}),
                ("show_map", {}), ("show_map", {"latitude": 1.0}), ("show_map", {"latitude": 95.0, "longitude": 0.0}),
-               ("music_control", {"action": "explode"}), ("send_sms", {"to": "Mom", "body": "x" * 1601})]
+               ("music_control", {"action": "explode"}), ("send_sms", {"to": "Mom", "body": "x" * 1601}),
+               ("set_alarm", {"time": "24:00"}), ("set_alarm", {"time": "7pm"}), ("set_alarm", {"time": "07:30", "days": ["someday"]}),
+               ("set_timer", {"seconds": 0}), ("set_volume", {}), ("set_volume", {"percent": 50, "change": "up"}), ("set_volume", {"percent": 101}),
+               ("calendar_events", {"start": "tomorrow"}), ("calendar_events", {"days": 400}),
+               ("add_calendar_event", {"title": "x", "start": "2027-01-05 3pm"}), ("reply_to_notification", {"id": "../x", "text": "hi"})]
         for tool, args in bad:
             result = await r.call(tool, phone.code, **args)
             assert "invalid" in result or result["ok"] is False, (tool, args)

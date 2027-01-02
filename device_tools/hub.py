@@ -19,8 +19,8 @@ from .store import Assistant, Store
 
 log = logging.getLogger("device-tools.hub")
 
-READ_ONLY = {"lookup_contact"}
-PER_MINUTE = {"place_call": 5, "send_sms": 5}
+READ_ONLY = {"lookup_contact", "calendar_events", "read_notifications", "read_screen"}
+PER_MINUTE = {"place_call": 5, "send_sms": 5, "reply_to_notification": 5, "add_calendar_event": 5}
 ALL_TOOLS_PER_MINUTE = 30
 
 NO_CODE = "no phone is connected to this conversation"
@@ -115,20 +115,21 @@ class Hub:
 
     # Hermes side
 
-    async def call(self, assistant: Assistant | None, code: str, tool: str, args: dict) -> dict:
-        """Without an assistant it's the shared key, which may use every phone."""
+    async def call(self, assistant: Assistant | None, code: str, tool: str, args: dict, step: bool = False) -> dict:
+        """Without an assistant it's the shared key, which may use every phone. A [step] belongs to a whole task (tasks.py)."""
         call_id, started = uuid.uuid4().hex, time.monotonic()
         device_id, outcome = None, "abandoned"
         try:
-            device_id, outcome, result = await self._call(call_id, assistant, code, tool, args)
+            device_id, outcome, result = await self._call(call_id, assistant, code, tool, args, step)
             return result
         finally:
             ms = round((time.monotonic() - started) * 1000)
-            self.store.audit(call_id, device_id, tool, outcome, ms, assistant and assistant.id)
+            if not (step and outcome == "ok" and args.get("action") == "look"):  # one for every step would be too many
+                self.store.audit(call_id, device_id, tool, outcome, ms, assistant and assistant.id)
             log.info("%s by %s on %s: %s (%d ms)", tool, assistant.name if assistant else "the shared key",
                      device_id or "no phone", outcome, ms)
 
-    async def _call(self, call_id, assistant, code, tool, args) -> tuple[str | None, str, dict]:
+    async def _call(self, call_id, assistant, code, tool, args, step) -> tuple[str | None, str, dict]:
         def refuse(outcome, message):
             return device.id if device else None, outcome, {"ok": False, "error": message}
 
@@ -147,7 +148,7 @@ class Hub:
             return refuse("no_conversation", "that phone has no conversation open")
         if tool not in device.tools:
             return refuse("not_allowed", f"{tool} isn't allowed on this phone")
-        if not (self._limits.allow(device.id, ALL_TOOLS_PER_MINUTE)
+        if not step and not (self._limits.allow(device.id, ALL_TOOLS_PER_MINUTE)
                 and self._limits.allow((device.id, tool), PER_MINUTE.get(tool, ALL_TOOLS_PER_MINUTE))):
             return refuse("rate_limited", "too many requests to this phone; wait a minute")
 

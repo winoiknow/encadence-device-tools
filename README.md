@@ -15,7 +15,10 @@ Phones connect out to this server; Hermes reaches it through MCP.
 [USER_GUIDE.md](USER_GUIDE.md) walks people through setting up their phone. [PLAN.md](PLAN.md) has the
 design and phases, and [PROTOCOL.md](PROTOCOL.md) what the app must do.
 
-Tools: `lookup_contact`, `place_call`, `send_sms`, `music_control`, `navigate`, `show_map`, `open_url`.
+Tools: `lookup_contact`, `place_call`, `send_sms`, `music_control`, `navigate`, `show_map`, `open_url`. App versions after
+0.12.2 add `open_app`, `set_alarm`, `set_timer`, `set_volume`, `flashlight`, `calendar_events`, `add_calendar_event`,
+`read_notifications`, `reply_to_notification`, `read_screen` and `control_screen`. Phones that were already paired get them when you allow them.
+`control_screen` is experimental: use it at your own risk. So are `autopilot` and `wait_for_autopilot`, which need [a model of your own](#autopilot-experimental).
 
 ## Run it
 
@@ -52,7 +55,7 @@ mcp_servers:
     timeout: 60
 ```
 
-`hermes -p <profile> mcp test phone` should list the seven tools.
+`hermes -p <profile> mcp test phone` should list the phone tools.
 
 Then add the [phone-session](https://github.com/winoiknow/hermes-phone-session) plugin to the same profile. It
 fills in each conversation's session code. Without it the model has to copy the code itself, and sometimes
@@ -61,6 +64,34 @@ says the phone isn't connected when it is.
 **The shared key.** `DEVICE_TOOLS_KEY` in this server's own `.env` is a key that reaches every phone. It isn't needed.
 If you use it from an earlier version, it keeps working. To stop using it, give each profile its own key, check
 that each says "Last connected" under **Assistants**, then clear the setting and restart this server.
+
+## Autopilot (experimental)
+
+**Use it at your own risk.** Optional, off by default, and only for NVIDIA cards. With `control_screen` the assistant does
+every tap itself, which takes time and many tokens. With `autopilot` ("Set an alarm for 6:45 on autopilot") it passes on a goal, such as "Create a contact named
+Mary Poole with the phone number 5550177". A small model on your own machine looks at pictures of the app and does the steps,
+and the assistant gets only the result.
+
+It needs a card with about 4 GB of free memory and a 3 GB download. On the machine with the card, put a key from
+`openssl rand -hex 32` in `.env` as `GUI_MODEL_KEY`, and its address in your network as `HELPER_BIND`. Then:
+
+```sh
+docker compose -f compose.phone-helper.yaml up -d
+```
+
+Give the tools server the same `GUI_MODEL_KEY`, and `GUI_MODEL_URL=http://<that address>:8774`. Restart it, and then Hermes, so
+it finds the two new tools. Each person turns on **Autopilot** in the app, and it works only in the apps they chose there.
+
+- The phone checks every step as it does for `control_screen`: it asks before anything is bought or deleted, and a message
+  needs a spoken yes.
+- Pictures show only that app, without notifications. They go from the phone to this server and the model. They aren't stored,
+  and the assistant never gets them. Its answer does go to the assistant.
+- It stops when the user starts talking or holds the orb, after 20 steps or 4 minutes, and when it repeats itself.
+- It can tap the wrong thing or misread the screen. In our test [Sico-GUI 4B](https://huggingface.co/microsoft/Sico-GUI-4B)
+  finished 24 of 27 simple tasks, taking about half a minute each.
+
+Sico-GUI and the instructions in `device_tools/phone_helper.txt` are by Microsoft, under the MIT License; see
+`device_tools/phone_helper.LICENSE`.
 
 ## Admin page
 
@@ -126,7 +157,7 @@ for 90 days.
 
 ## Limits
 
-- 30 calls a minute for each phone, of which 5 phone calls and 5 texts.
+- 30 calls a minute for each phone, of which 5 phone calls, 5 texts, 5 replies and 5 new calendar events.
 - A call is refused if the phone is offline; nothing is saved for later.
 - If a phone drops out mid-call, Hermes is told the outcome is unknown and not to try again.
 - Phone certificates (mTLS) are off unless you set them up. They need app v0.11.0 or later.

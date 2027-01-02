@@ -1,0 +1,30 @@
+# Experimental, use at your own risk: the small model behind autopilot, which does whole tasks on the phone. Optional.
+# It needs an NVIDIA graphics card with about 4 GB of free memory, and downloads about 3 GB the first time.
+# It may run on another machine than the tools server:
+#   docker compose -f compose.phone-helper.yaml up -d
+# Then set GUI_MODEL_URL and GUI_MODEL_KEY for the tools server.
+name: phone-helper
+
+services:
+  phone-helper:
+    image: ghcr.io/ggml-org/llama.cpp:server-cuda-b13880@sha256:1626a2b4224eb377afd993594a26a9b33aac5c4bc90fad3c642735eec585af30
+    restart: unless-stopped
+    ports:
+      # Pictures of the phone's screen arrive here over plain HTTP: internal network only, never publish it.
+      - "${HELPER_BIND:-127.0.0.1}:8774:8080"
+    environment:
+      LLAMA_API_KEY: ${GUI_MODEL_KEY:?set it in .env, for example with openssl rand -hex 32}
+    command: >-
+      -m /models/sico-gui-4b-q4_k_m.gguf -mu https://huggingface.co/Xylolabs/Sico-GUI-4B-GGUF/resolve/381946bbc6d1efd3b8e11ddf6a88817436dc4d7a/Sico-GUI-4B-Q4_K_M.gguf
+      --mmproj /models/sico-gui-4b-mmproj-q8_0.gguf -mmu https://huggingface.co/Xylolabs/Sico-GUI-4B-GGUF/resolve/381946bbc6d1efd3b8e11ddf6a88817436dc4d7a/mmproj-Q8_0.gguf
+      -ngl 99 -c 12288 -np 1 --jinja --image-max-tokens 2400 --cache-ram 0 --no-slots --no-ui
+    volumes: ["models:/models"]
+    # Without a limit it takes so much memory while starting that voices on the same machine stutter.
+    mem_limit: 4g
+    memswap_limit: 4g
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    gpus: all
+
+volumes:
+  models:
