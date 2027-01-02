@@ -18,7 +18,7 @@ design and phases, and [PROTOCOL.md](PROTOCOL.md) what the app must do.
 Tools: `lookup_contact`, `place_call`, `send_sms`, `music_control`, `navigate`, `show_map`, `open_url`. App versions after
 0.12.2 add `open_app`, `set_alarm`, `set_timer`, `set_volume`, `flashlight`, `calendar_events`, `add_calendar_event`,
 `read_notifications`, `reply_to_notification`, `read_screen` and `control_screen`. Phones that were already paired get them when you allow them.
-`control_screen` is experimental: use it at your own risk.
+`control_screen` is experimental: use it at your own risk. So are `do_phone_task` and `wait_for_phone_task`, which need [a model of your own](#whole-tasks-on-the-phone-experimental).
 
 ## Run it
 
@@ -64,6 +64,34 @@ says the phone isn't connected when it is.
 **The shared key.** `DEVICE_TOOLS_KEY` in this server's own `.env` is a key that reaches every phone. It isn't needed.
 If you use it from an earlier version, it keeps working. To stop using it, give each profile its own key, check
 that each says "Last connected" under **Assistants**, then clear the setting and restart this server.
+
+## Whole tasks on the phone (experimental)
+
+**Use it at your own risk.** Optional, off by default, and only for NVIDIA cards. With `control_screen` the assistant does
+every tap itself, which takes time and many tokens. With `do_phone_task` it passes on a goal, such as "Create a contact named
+Mary Poole with the phone number 5550177". A small model on your own machine looks at pictures of the app and does the steps,
+and the assistant gets only the result.
+
+It needs a card with about 4 GB of free memory and a 3 GB download. On the machine with the card, put a key from
+`openssl rand -hex 32` in `.env` as `GUI_MODEL_KEY`, and its address in your network as `HELPER_BIND`. Then:
+
+```sh
+docker compose -f compose.phone-helper.yaml up -d
+```
+
+Give the tools server the same `GUI_MODEL_KEY`, and `GUI_MODEL_URL=http://<that address>:8774`. Restart it, and then Hermes, so
+it finds the two new tools. Each person turns on **Whole tasks** in the app, and it works only in the apps they chose there.
+
+- The phone checks every step as it does for `control_screen`: it asks before anything is bought or deleted, and a message
+  needs a spoken yes.
+- Pictures show only that app, without notifications. They go from the phone to this server and the model. They aren't stored,
+  and the assistant never gets them. Its answer does go to the assistant.
+- It stops when the user starts talking or holds the orb, after 20 steps or 4 minutes, and when it repeats itself.
+- It can tap the wrong thing or misread the screen. In our test [Sico-GUI 4B](https://huggingface.co/microsoft/Sico-GUI-4B)
+  finished 24 of 27 simple tasks, taking about half a minute each.
+
+Sico-GUI and the instructions in `device_tools/phone_helper.txt` are by Microsoft, under the MIT License; see
+`device_tools/phone_helper.LICENSE`.
 
 ## Admin page
 

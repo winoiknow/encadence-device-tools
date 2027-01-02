@@ -18,6 +18,7 @@ from .store import Store
 log = logging.getLogger("device-tools")
 
 MAX_PHONE_MESSAGE = 64 * 1024
+MAX_PICTURE_MESSAGE = 2 * 1024 * 1024  # only needed for whole tasks
 
 
 class _Server(uvicorn.Server):
@@ -38,7 +39,8 @@ async def running(settings: Settings):
     servers = [
         _Server(uvicorn.Config(build_mcp_app(hub), host=settings.listen_host, port=settings.mcp_port, **common)),
         _Server(uvicorn.Config(
-            build_phone_app(hub), host=settings.phone_listen_host, port=settings.phone_port, ws="websockets-sansio", ws_max_size=MAX_PHONE_MESSAGE,
+            build_phone_app(hub), host=settings.phone_listen_host, port=settings.phone_port, ws="websockets-sansio",
+            ws_max_size=MAX_PICTURE_MESSAGE if settings.gui_model_url else MAX_PHONE_MESSAGE,
             ws_ping_interval=20, ws_ping_timeout=20,
             **proxied, **common)),
         _Server(uvicorn.Config(build_admin_app(hub), host=settings.admin_listen_host, port=settings.admin_port,

@@ -14,7 +14,9 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from .hub import Hub
+from .limits import RateLimiter
 from .store import Assistant
+from .tasks import PhoneTasks
 
 log = logging.getLogger("device-tools.mcp")
 
@@ -24,6 +26,7 @@ Code = Annotated[str, Field(max_length=64, description=(
     "latest one exactly."))]
 Text = Annotated[str, Field(min_length=1, max_length=500)]
 Result = dict[str, object]
+TASKS_PER_MINUTE = 4
 
 # Hermes can mask phone numbers ("+1555…0100"). Dialing what's left could reach a stranger.
 NUMBER = re.compile(r"(?!.*\.\.)\+?[0-9 ().-]*[0-9][0-9 ().-]*")
@@ -208,6 +211,30 @@ def build_mcp(hub: Hub) -> MCPServer:
             return {"ok": False, "error": "say what to type"}
         return await call(ctx, session_code, "control_screen", _given(
             action=action, target=target, number=number, text=text, replace=replace or None, direction=direction))
+
+    if hub.settings.gui_model_url:
+        tasks, limits = PhoneTasks(hub), RateLimiter()
+
+        @mcp.tool(annotations=ACTION)
+        async def do_phone_task(ctx: Context, app: Annotated[str, Field(min_length=1, max_length=100, description="The app's name")],
+                                goal: Annotated[str, Field(min_length=1, max_length=1000, description=(
+                                    "What should be done or found out in this app, complete in itself, with every name, number and text it needs. "
+                                    "Leave out how."))],
+                                session_code: Code = "") -> Result:
+            """Experimental: let the helper at home do a whole task in one app on the user's phone, such as "Create a contact named Mary
+            Poole with the phone number 5550177". It opens the app and does the steps itself, which takes about half a minute. Use it
+            only for what the user asked you to do, when no other tool fits and it takes more than a tap or two; otherwise use
+            control_screen. Say first that it takes a moment. If done is false, call wait_for_phone_task. The phone itself asks the
+            user before anything that could buy or delete; if they don't agree, stop. With needs_spoken_yes a message is typed but not
+            sent, so do what the error says."""
+            if not limits.allow(session_code, TASKS_PER_MINUTE):
+                return {"ok": False, "error": "too many tasks; wait a minute"}
+            return await tasks.run(ctx.request_context.request.state.assistant, session_code, goal, app)
+
+        @mcp.tool(annotations=LOOKUP)
+        async def wait_for_phone_task(ctx: Context, session_code: Code = "") -> Result:
+            """Wait for the result of do_phone_task when it said done: false."""
+            return await tasks.wait(ctx.request_context.request.state.assistant, session_code)
 
     @mcp.custom_route("/health", methods=["GET"])
     async def health(_: Request):
