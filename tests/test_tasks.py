@@ -152,6 +152,7 @@ async def test_what_needs_the_user_ends_it(helped, refusal):
     async with helped(TAP, {"action_type": "click", "coordinate": [1, 1]}, respond=respond) as (r, phone, _):
         result = await r.call("do_phone_task", phone.code, **GOAL)
         assert not result["ok"] and len(steps(phone)) == 1
+        assert ("on_screen" in result) is ("message" not in refusal)
         if "message" in refusal:
             assert result["needs_spoken_yes"] and result["message"] == "Running late" and 'target "Send message"' in result["error"]
 

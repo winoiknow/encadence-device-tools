@@ -61,6 +61,7 @@ class Job:
     waiting: int = 0
     left: float = 0  # when the last one who waited stopped waiting
     task: asyncio.Task | None = None
+    on_screen: list = field(default_factory=list)  # before the last step
 
 
 class PhoneTasks:
@@ -117,6 +118,9 @@ class PhoneTasks:
         except Exception:
             log.exception("a task on the phone failed")
             result = {"ok": False, "error": f"something went wrong, so it was stopped. {BY_HAND}"}
+        if not result["ok"] and job.on_screen and not result.get("needs_spoken_yes"):
+            # It may have done what was asked and then tried one thing too many.
+            result |= {"on_screen": job.on_screen, "note": "Some or all of it may be done already. Judge by on_screen, or use read_screen, before you say it failed or do it again."}
         log.info("task: %s after %d steps, %d s", "done" if result["ok"] else "not done", job.steps, time.monotonic() - job.started)
         return result
 
@@ -149,6 +153,7 @@ class PhoneTasks:
                     await open_app()
                     history.append("That left the app, so it was opened again.")
                     continue
+                job.on_screen = view.get("can_tap", [])[:15]
                 picture = view.get("picture")
                 if not isinstance(picture, str) or not 0 < len(picture) <= MAX_PICTURE:
                     raise failed(f"the phone sent no picture; its app may need an update. {BY_HAND}")
@@ -161,7 +166,7 @@ class PhoneTasks:
                 if kind == "status":
                     if action.get("goal_status") != "complete":
                         raise failed(f"the phone helper found no way to do this: {_hide_codes(said)}. {BY_HAND}")
-                    raise Stop(ok=True, done=True, app=view.get("app"), on_screen=view.get("can_tap", [])[:15],
+                    raise Stop(ok=True, done=True, app=view.get("app"), on_screen=job.on_screen,
                                note="The helper says it's done, but it can be wrong. See whether on_screen fits before you say so.")
                 done.append(_outline(action))
                 if _stuck(done):
