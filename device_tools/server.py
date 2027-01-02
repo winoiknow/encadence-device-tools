@@ -18,7 +18,7 @@ from .store import Store
 log = logging.getLogger("device-tools")
 
 MAX_PHONE_MESSAGE = 64 * 1024
-MAX_PICTURE_MESSAGE = 2 * 1024 * 1024  # only needed for whole tasks
+MAX_PICTURE_MESSAGE = 2 * 1024 * 1024  # only needed for autopilot
 
 
 class _Server(uvicorn.Server):

@@ -18,7 +18,7 @@ design and phases, and [PROTOCOL.md](PROTOCOL.md) what the app must do.
 Tools: `lookup_contact`, `place_call`, `send_sms`, `music_control`, `navigate`, `show_map`, `open_url`. App versions after
 0.12.2 add `open_app`, `set_alarm`, `set_timer`, `set_volume`, `flashlight`, `calendar_events`, `add_calendar_event`,
 `read_notifications`, `reply_to_notification`, `read_screen` and `control_screen`. Phones that were already paired get them when you allow them.
-`control_screen` is experimental: use it at your own risk. So are `do_phone_task` and `wait_for_phone_task`, which need [a model of your own](#whole-tasks-on-the-phone-experimental).
+`control_screen` is experimental: use it at your own risk. So are `autopilot` and `wait_for_autopilot`, which need [a model of your own](#autopilot-experimental).
 
 ## Run it
 
@@ -65,10 +65,10 @@ says the phone isn't connected when it is.
 If you use it from an earlier version, it keeps working. To stop using it, give each profile its own key, check
 that each says "Last connected" under **Assistants**, then clear the setting and restart this server.
 
-## Whole tasks on the phone (experimental)
+## Autopilot (experimental)
 
 **Use it at your own risk.** Optional, off by default, and only for NVIDIA cards. With `control_screen` the assistant does
-every tap itself, which takes time and many tokens. With `do_phone_task` it passes on a goal, such as "Create a contact named
+every tap itself, which takes time and many tokens. With `autopilot` ("Set an alarm for 6:45 on autopilot") it passes on a goal, such as "Create a contact named
 Mary Poole with the phone number 5550177". A small model on your own machine looks at pictures of the app and does the steps,
 and the assistant gets only the result.
 
@@ -80,7 +80,7 @@ docker compose -f compose.phone-helper.yaml up -d
 ```
 
 Give the tools server the same `GUI_MODEL_KEY`, and `GUI_MODEL_URL=http://<that address>:8774`. Restart it, and then Hermes, so
-it finds the two new tools. Each person turns on **Whole tasks** in the app, and it works only in the apps they chose there.
+it finds the two new tools. Each person turns on **Autopilot** in the app, and it works only in the apps they chose there.
 
 - The phone checks every step as it does for `control_screen`: it asks before anything is bought or deleted, and a message
   needs a spoken yes.

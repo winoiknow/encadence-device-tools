@@ -1,4 +1,4 @@
-"""Whole tasks on the phone (experimental): a small model that runs at home looks at pictures of the screen and does the
+"""Autopilot, whole tasks on the phone (experimental): a small model that runs at home looks at pictures of the screen and does the
 steps, so the assistant gets only the result. It's off unless GUI_MODEL_URL is set.
 
 The phone decides what may be done: it lets every step through or refuses it, and it asks the user before anything is sent,
@@ -76,7 +76,7 @@ class PhoneTasks:
         key = (assistant and assistant.id, code)
         self._jobs = {k: j for k, j in self._jobs.items() if not j.task.done()}
         if key in self._jobs:
-            return {"ok": False, "error": "an earlier task is still running; call wait_for_phone_task for its result first"}
+            return {"ok": False, "error": "an earlier task is still running; call wait_for_autopilot for its result first"}
         job = self._jobs[key] = Job(goal, app)
         job.task = asyncio.create_task(self._work(job, assistant, code))
         self.hub._tasks.add(job.task)
@@ -99,7 +99,7 @@ class PhoneTasks:
             job.left = time.monotonic()
         if not done:
             return {"ok": True, "done": False, "steps_so_far": job.steps,
-                    "note": "It's NOT finished. Call wait_for_phone_task now; it stops if nobody waits for it."}
+                    "note": "It's NOT finished. Call wait_for_autopilot now; it stops if nobody waits for it."}
         self._jobs.pop(key, None)
         return job.task.result()
 

@@ -218,26 +218,27 @@ def build_mcp(hub: Hub) -> MCPServer:
         tasks, limits = PhoneTasks(hub), RateLimiter()
 
         @mcp.tool(annotations=ACTION)
-        async def do_phone_task(ctx: Context, app: Annotated[str, Field(min_length=1, max_length=100, description="The app's name")],
-                                goal: Annotated[str, Field(min_length=1, max_length=1000, description=(
-                                    "What should be done or found out in this app, complete in itself, with every name, number and text it needs. "
-                                    "Leave out how."))],
-                                session_code: Code = "") -> Result:
-            """Experimental: let the helper at home do a whole task in one app on the user's phone, such as "Create a contact named Mary
-            Poole with the phone number 5550177". It opens the app and does the steps itself, which takes about half a minute. Use it
-            only for what the user asked you to do, when no other tool fits and it takes more than a tap or two; otherwise use
-            control_screen. But if the user asks for a "whole task", always use this, even for something another tool can do, such as
-            an alarm. Never say that it's off or not possible without having tried it just now: the user can change that at any
-            time, so don't keep a note of it either. Say first that it takes a moment. If done is false, call wait_for_phone_task. The phone itself asks the
-            user before anything that could buy or delete; if they don't agree, stop. With needs_spoken_yes a message is typed but not
-            sent, so do what the error says."""
+        async def autopilot(ctx: Context, app: Annotated[str, Field(min_length=1, max_length=100, description="The app's name")],
+                            goal: Annotated[str, Field(min_length=1, max_length=1000, description=(
+                                "What should be done or found out in this app, complete in itself, with every name, number and text it needs. "
+                                "Leave out how."))],
+                            session_code: Code = "") -> Result:
+            """Autopilot (experimental): let the helper at home do a whole task in one app on the user's phone, such as "Create a
+            contact named Mary Poole with the phone number 5550177". It opens the app and does the steps itself, which takes about
+            half a minute. If the user says "autopilot" (or "auto pilot", "co-pilot", "whole task" or "stem"), always use this, even
+            for something another tool can do, such as an alarm. Otherwise use it only when no other tool fits and it takes more
+            than a tap or two, and use control_screen for less. Only ever do what the user asked for. Never say that it's off or not
+            possible without having tried it just now: the user can change that at any time, so don't keep a note of it either. Say
+            first that it takes a moment. If done is false, call wait_for_autopilot. The phone itself asks the user before anything
+            that could buy or delete; if they don't agree, stop. With needs_spoken_yes a message is typed but not sent, so do what
+            the error says."""
             if not limits.allow(session_code, TASKS_PER_MINUTE):
                 return {"ok": False, "error": "too many tasks; wait a minute"}
             return await tasks.run(ctx.request_context.request.state.assistant, session_code, goal, app)
 
         @mcp.tool(annotations=LOOKUP)
-        async def wait_for_phone_task(ctx: Context, session_code: Code = "") -> Result:
-            """Wait for the result of do_phone_task when it said done: false."""
+        async def wait_for_autopilot(ctx: Context, session_code: Code = "") -> Result:
+            """Wait for the result of autopilot when it said done: false."""
             return await tasks.wait(ctx.request_context.request.state.assistant, session_code)
 
     @mcp.custom_route("/health", methods=["GET"])

@@ -75,14 +75,14 @@ async def tools_of(r):
 
 async def test_without_a_model_the_tools_are_not_there(rig, helped):
     async with rig() as r:
-        assert not {"do_phone_task", "wait_for_phone_task"} & await tools_of(r)
+        assert not {"autopilot", "wait_for_autopilot"} & await tools_of(r)
     async with helped(DONE) as (r, _, _):
-        assert {"do_phone_task", "wait_for_phone_task"} <= await tools_of(r)
+        assert {"autopilot", "wait_for_autopilot"} <= await tools_of(r)
 
 
 async def test_a_task_from_start_to_end(helped):
     async with helped(TAP, {"action_type": "input_text", "text": "Mary Poole"}, {"action_type": "scroll", "direction": "down"}, DONE) as (r, phone, model):
-        result = await r.call("do_phone_task", phone.code, **GOAL)
+        result = await r.call("autopilot", phone.code, **GOAL)
         assert result["ok"] and result["done"] and result["on_screen"] == ["Search", "New contact"]
         assert "picture" not in json.dumps(result)
         assert phone.calls[0]["tool"] == "open_app" and phone.calls[0]["args"] == {"name": "Contacts"}
@@ -96,51 +96,51 @@ async def test_a_task_from_start_to_end(helped):
 
 async def test_an_answer_comes_back_but_no_sign_in_code(helped):
     async with helped({"action_type": "answer", "text": "40 minutes"}) as (r, phone, _):
-        assert (await r.call("do_phone_task", phone.code, **GOAL))["answer"] == "40 minutes"
+        assert (await r.call("autopilot", phone.code, **GOAL))["answer"] == "40 minutes"
     async with helped({"action_type": "answer", "text": "Your code is 481516"}) as (r, phone, _):
-        assert "481516" not in json.dumps(await r.call("do_phone_task", phone.code, **GOAL))
+        assert "481516" not in json.dumps(await r.call("autopilot", phone.code, **GOAL))
 
 
 async def test_a_long_task_is_waited_for_again(helped):
     async with helped(TAP, DONE, delay=0.4, task_answer_within=0.3) as (r, phone, _):
-        result = await r.call("do_phone_task", phone.code, **GOAL)
+        result = await r.call("autopilot", phone.code, **GOAL)
         assert result["done"] is False
-        assert "still running" in (await r.call("do_phone_task", phone.code, **GOAL))["error"]
+        assert "still running" in (await r.call("autopilot", phone.code, **GOAL))["error"]
         while result.get("done") is False:
-            result = await r.call("wait_for_phone_task", phone.code)
+            result = await r.call("wait_for_autopilot", phone.code)
         assert result["ok"] and result["done"]
-        assert not (await r.call("wait_for_phone_task", phone.code))["ok"]
+        assert not (await r.call("wait_for_autopilot", phone.code))["ok"]
 
 
 async def test_it_stops_when_nobody_waits(helped):
     async with helped({"action_type": "wait"}, delay=0.1, task_answer_within=0.2, task_abandoned_after=0.2) as (r, phone, model):
-        await r.call("do_phone_task", phone.code, **GOAL)
+        await r.call("autopilot", phone.code, **GOAL)
         await asyncio.sleep(0.6)
         before = len(model.asked)
         await asyncio.sleep(0.4)
         assert len(model.asked) == before
-        assert not (await r.call("wait_for_phone_task", phone.code))["ok"]
+        assert not (await r.call("wait_for_autopilot", phone.code))["ok"]
 
 
 async def test_another_conversation_cannot_see_it(helped):
     async with helped(TAP, DONE, delay=0.3, task_answer_within=0.1) as (r, phone, _), r.phone() as other:
-        await r.call("do_phone_task", phone.code, **GOAL)
-        assert "no task" in (await r.call("wait_for_phone_task", other.code))["error"]
+        await r.call("autopilot", phone.code, **GOAL)
+        assert "no task" in (await r.call("wait_for_autopilot", other.code))["error"]
 
 
 async def test_the_same_step_again_and_again_is_stopped(helped):
     async with helped(TAP) as (r, phone, _):
-        assert "stuck" in (await r.call("do_phone_task", phone.code, **GOAL))["error"]
+        assert "stuck" in (await r.call("autopilot", phone.code, **GOAL))["error"]
         assert len(steps(phone)) == 3
 
 
 async def test_it_never_goes_on_for_ever(helped):
     many = [{"action_type": "click", "coordinate": [n * 50, n * 50]} for n in range(1, 30)]
     async with helped(*many) as (r, phone, _):
-        assert "20 steps" in (await r.call("do_phone_task", phone.code, **GOAL))["error"]
+        assert "20 steps" in (await r.call("autopilot", phone.code, **GOAL))["error"]
         assert len(steps(phone)) == 20
     async with helped({"action_type": "wait"}, task_limit=0) as (r, phone, _):
-        assert "too long" in (await r.call("do_phone_task", phone.code, **GOAL))["error"]
+        assert "too long" in (await r.call("autopilot", phone.code, **GOAL))["error"]
 
 
 @pytest.mark.parametrize("refusal", [
@@ -150,7 +150,7 @@ async def test_what_needs_the_user_ends_it(helped, refusal):
     def respond(tool, args):
         return refusal if args.get("action") == "tap" else answer(tool, args)
     async with helped(TAP, {"action_type": "click", "coordinate": [1, 1]}, respond=respond) as (r, phone, _):
-        result = await r.call("do_phone_task", phone.code, **GOAL)
+        result = await r.call("autopilot", phone.code, **GOAL)
         assert not result["ok"] and len(steps(phone)) == 1
         assert ("on_screen" in result) is ("message" not in refusal)
         if "message" in refusal:
@@ -161,7 +161,7 @@ async def test_the_model_hears_what_did_not_work(helped):
     def respond(tool, args):
         return {"ok": False, "error": "that place isn't in Contacts"} if args.get("action") == "tap" else answer(tool, args)
     async with helped(TAP, {"action_type": "navigate_home"}, {"action_type": "drag"}, DONE, respond=respond) as (r, phone, model):
-        assert (await r.call("do_phone_task", phone.code, **GOAL))["ok"]
+        assert (await r.call("autopilot", phone.code, **GOAL))["ok"]
         assert "that place isn't in Contacts" in model.history() and "stay in this app" in model.history()
         assert [s["action"] for s in steps(phone)] == ["tap"]
 
@@ -174,24 +174,24 @@ async def test_leaving_the_app_is_repaired_once(helped):
             return {"ok": False, "error": "the user hasn't allowed you to control Launcher"}
         return answer(tool, args)
     async with helped(TAP, respond=respond) as (r, phone, _):
-        assert "Launcher" in (await r.call("do_phone_task", phone.code, **GOAL))["error"]
+        assert "Launcher" in (await r.call("autopilot", phone.code, **GOAL))["error"]
         assert [c["tool"] for c in phone.calls].count("open_app") == 2
 
 
 async def test_without_an_answer_it_says_so(helped):
     async with helped("nonsense") as (r, phone, model):
-        assert "no usable answer" in (await r.call("do_phone_task", phone.code, **GOAL))["error"] and len(model.asked) == 2
+        assert "no usable answer" in (await r.call("autopilot", phone.code, **GOAL))["error"] and len(model.asked) == 2
     async with helped(DONE, status=500) as (r, phone, _):
-        assert "control_screen" in (await r.call("do_phone_task", phone.code, **GOAL))["error"]
+        assert "control_screen" in (await r.call("autopilot", phone.code, **GOAL))["error"]
     async with helped(DONE, gui_model_url="http://127.0.0.1:9") as (r, phone, _):
-        assert "doesn't answer" in (await r.call("do_phone_task", phone.code, **GOAL))["error"]
+        assert "doesn't answer" in (await r.call("autopilot", phone.code, **GOAL))["error"]
     async with helped(DONE, respond=lambda t, a: {"ok": True}) as (r, phone, _):
-        assert "no picture" in (await r.call("do_phone_task", phone.code, **GOAL))["error"]
+        assert "no picture" in (await r.call("autopilot", phone.code, **GOAL))["error"]
 
 
 async def test_a_phone_that_may_not_be_controlled_stays_that_way(helped):
     async with helped(DONE) as (r, _, model), r.phone(token=r.paired(tools=("open_app",))) as phone:
-        assert "isn't allowed" in (await r.call("do_phone_task", phone.code, **GOAL))["error"]
+        assert "isn't allowed" in (await r.call("autopilot", phone.code, **GOAL))["error"]
         assert [c["tool"] for c in phone.calls] == ["open_app", "open_app"] and model.asked == []
 
 
@@ -199,7 +199,7 @@ async def test_a_real_picture_fits(helped):
     def respond(tool, args):
         return {"ok": True, "picture": "A" * 900_000} if args.get("action") == "look" else answer(tool, args)
     async with helped(DONE, respond=respond) as (r, phone, _):
-        assert (await r.call("do_phone_task", phone.code, **GOAL))["ok"]
+        assert (await r.call("autopilot", phone.code, **GOAL))["ok"]
 
 
 def test_reading_the_answers():

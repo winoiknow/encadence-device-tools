@@ -1,4 +1,4 @@
-# Experimental, use at your own risk: the small model that does whole tasks on the phone (do_phone_task). Optional.
+# Experimental, use at your own risk: the small model behind autopilot, which does whole tasks on the phone. Optional.
 # It needs an NVIDIA graphics card with about 4 GB of free memory, and downloads about 3 GB the first time.
 # It may run on another machine than the tools server:
 #   docker compose -f compose.phone-helper.yaml up -d

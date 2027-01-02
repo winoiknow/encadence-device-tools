@@ -38,7 +38,7 @@ class Settings:
     management_listen_host: str = "127.0.0.1"
     management_port: int = 8773
 
-    # Whole tasks on the phone, done by a small model at home. Experimental, and off without an address.
+    # Autopilot: whole tasks on the phone, done by a small model at home. Experimental, and off without an address.
     gui_model_url: str = ""
     gui_model_key: str = field(default="", repr=False)
 
