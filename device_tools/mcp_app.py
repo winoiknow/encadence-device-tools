@@ -84,9 +84,18 @@ def build_mcp(hub: Hub) -> MCPServer:
         return await call(ctx, session_code, "send_sms", {"to": to, "body": body})
 
     @mcp.tool(annotations=ACTION)
-    async def music_control(ctx: Context, action: Literal["play", "pause", "next", "previous"], session_code: Code = "") -> Result:
-        """Control whatever is playing on the user's phone."""
-        return await call(ctx, session_code, "music_control", {"action": action})
+    async def music_control(ctx: Context, action: Annotated[Literal["play", "pause", "next", "previous", "stop", "seek", "status"], Field(
+                                description="status only tells what is playing; seek needs position_seconds or skip_seconds")],
+                            position_seconds: Annotated[int, Field(ge=0, le=86400, description="Go to this point, from the start")] | None = None,
+                            skip_seconds: Annotated[int, Field(ge=-86400, le=86400, description="Go this far ahead, or back if negative")] | None = None,
+                            app: Annotated[str, Field(min_length=1, max_length=100, description=(
+                                "Only if the user names an app; otherwise it is the one that plays now or played last"))] | None = None,
+                            session_code: Code = "") -> Result:
+        """Control the music, podcast or video on the user's phone, in any app, or see what is playing. Use it when the user doesn't say
+        where something plays. The result names the app and the title, and says in 'state' whether it plays or is paused now."""
+        if (action == "seek") != ((position_seconds is None) != (skip_seconds is None)):
+            return {"ok": False, "error": "seek needs either position_seconds or skip_seconds; other actions take neither"}
+        return await call(ctx, session_code, "music_control", _given(action=action, position_seconds=position_seconds, skip_seconds=skip_seconds, app=app))
 
     @mcp.tool(annotations=ACTION)
     async def navigate(ctx: Context, destination: Text, session_code: Code = "") -> Result:
