@@ -226,7 +226,9 @@ def build_mcp(hub: Hub) -> MCPServer:
             """Experimental: let the helper at home do a whole task in one app on the user's phone, such as "Create a contact named Mary
             Poole with the phone number 5550177". It opens the app and does the steps itself, which takes about half a minute. Use it
             only for what the user asked you to do, when no other tool fits and it takes more than a tap or two; otherwise use
-            control_screen. Say first that it takes a moment. If done is false, call wait_for_phone_task. The phone itself asks the
+            control_screen. But if the user asks for a "whole task", always use this, even for something another tool can do, such as
+            an alarm. Never say that it's off or not possible without having tried it just now: the user can change that at any
+            time, so don't keep a note of it either. Say first that it takes a moment. If done is false, call wait_for_phone_task. The phone itself asks the
             user before anything that could buy or delete; if they don't agree, stop. With needs_spoken_yes a message is typed but not
             sent, so do what the error says."""
             if not limits.allow(session_code, TASKS_PER_MINUTE):
