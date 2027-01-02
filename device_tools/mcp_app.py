@@ -53,7 +53,8 @@ def build_mcp(hub: Hub) -> MCPServer:
 
     @mcp.tool(annotations=LOOKUP)
     async def lookup_contact(ctx: Context, query: Text, session_code: Code = "") -> Result:
-        """Find people in the phone's contacts. Use it when a name could mean several people; place_call and
+        """Find people in the phone's contacts. They are for calls and text messages only: chat apps such as Element X have their own
+        people, so for a message there open the app and look in it instead. Use it when a name could mean several people; place_call and
         send_sms can look up a clear name by themselves."""
         return await call(ctx, session_code, "lookup_contact", {"query": query})
 
@@ -73,7 +74,8 @@ def build_mcp(hub: Hub) -> MCPServer:
     @mcp.tool(annotations=ACTION)
     async def send_sms(ctx: Context, to: Text, body: Annotated[str, Field(min_length=1, max_length=1600)],
                        session_code: Code = "") -> Result:
-        """Send a text message from the user's phone. 'to' is a contact's name as the user said it, or a number.
+        """Send a text message (SMS) from the user's phone. Never use it when the user named another app, such as Element X or Signal:
+        then use open_app, read_screen and control_screen to send it there. 'to' is a contact's name as the user said it, or a number.
         'body' must be what the user told you to say. If they haven't told you, don't call this and don't make up
         a message. Reply to the user with "What should it say?" instead, and wait for their answer.
         The phone shows a short countdown so the user can cancel."""
@@ -111,8 +113,8 @@ def build_mcp(hub: Hub) -> MCPServer:
 
     @mcp.tool(annotations=ACTION)
     async def open_app(ctx: Context, name: Text, session_code: Code = "") -> Result:
-        """Open an app on the user's phone by its name, such as "Camera" or "Signal". It only opens the app; it can't
-        do anything inside it. For directions, places and web pages use navigate, show_map and open_url instead."""
+        """Open an app on the user's phone by its name, such as "Camera" or "Signal". It only opens the app; to
+        do something inside it, such as sending a message there, go on with read_screen and control_screen. For directions, places and web pages use navigate, show_map and open_url instead."""
         return await call(ctx, session_code, "open_app", {"name": name})
 
     @mcp.tool(annotations=ACTION)
